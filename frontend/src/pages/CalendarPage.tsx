@@ -3,8 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import apiClient from '../services/apiClient';
 import { GlassCard } from '../components/ui/GlassCard';
 import { Badge } from '../components/ui/Badge';
-import { Button } from '../components/ui/button';
-import { Video, Calendar as CalendarIcon, Clock, Users, Plus } from 'lucide-react';
+import { Video, Calendar as CalendarIcon, Clock, Users, Plus, ArrowRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 const MOCK_MEETINGS = [
@@ -60,81 +59,91 @@ export const CalendarPage: React.FC = () => {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-full min-h-[50vh]">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand-DEFAULT"></div>
+        <div className="animate-spin rounded-full h-8 w-8 border-2 border-foreground border-t-transparent"></div>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="space-y-8 max-w-7xl mx-auto">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-6">
         <div>
-          <h1 className="text-2xl font-extrabold text-text-primary flex items-center gap-2">
-            <CalendarIcon className="w-6 h-6 text-brand-DEFAULT" />
-            Meeting Calendar
+          <div className="text-xs font-mono uppercase tracking-widest text-text-muted mb-1">01 / SCHEDULE & CONFERENCING</div>
+          <h1 className="text-2xl font-bold tracking-tight text-text-primary">
+            Meeting Calendar.
           </h1>
-          <p className="text-sm text-text-secondary mt-1">View and join your upcoming meetings.</p>
+          <p className="text-xs text-text-secondary mt-1 font-mono">View, schedule, and join active WebRTC video sessions.</p>
         </div>
-        <Button variant="glow" onClick={() => navigate('/meetings/new')} icon={<Plus className="w-4 h-4" />}>
-          New Meeting
-        </Button>
+        <button
+          onClick={() => navigate('/meetings/new')}
+          className="px-4 py-2 rounded-full bg-foreground text-background text-xs font-semibold uppercase tracking-wider hover:opacity-90 transition-opacity flex items-center gap-1.5 shadow-minimal w-fit"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>New Meeting</span>
+        </button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      {/* Meetings Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {meetings?.length === 0 ? (
-          <div className="col-span-full p-8 text-center text-text-muted border border-dashed border-border rounded-xl bg-surface/30">
-            No meetings scheduled yet. Schedule one to get started!
+          <div className="col-span-full p-12 text-center text-text-muted border border-dashed border-border rounded-2xl bg-surface/50 font-mono text-xs">
+            No meetings scheduled yet. Schedule one to get started.
           </div>
         ) : (
-          meetings?.map((meeting: any) => (
-            <GlassCard key={meeting.id} className="p-5 flex flex-col justify-between space-y-4 hover:border-brand-DEFAULT/50 transition-colors">
-              <div className="space-y-3">
-                <div className="flex justify-between items-start">
-                  <Badge variant={meeting.status === 'SCHEDULED' ? 'cyan' : meeting.status === 'IN_PROGRESS' ? 'success' : 'purple'} size="sm">
-                    {meeting.status}
-                  </Badge>
-                  {meeting.isLocked && <Badge variant="error" size="sm">Locked</Badge>}
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-text-primary line-clamp-1">{meeting.title}</h3>
-                  <p className="text-sm text-text-secondary line-clamp-2 mt-1">{meeting.description || 'No description provided.'}</p>
-                </div>
-                
-                <div className="space-y-2 pt-2">
-                  <div className="flex items-center gap-2 text-xs text-text-muted">
-                    <Clock className="w-3.5 h-3.5" />
-                    <span>{new Date(meeting.startTime).toLocaleString()} ({meeting.durationMinutes} min)</span>
+          meetings?.map((meeting: any) => {
+            const isLive = meeting.status === 'IN_PROGRESS';
+            return (
+              <GlassCard key={meeting.id} className="p-6 flex flex-col justify-between space-y-5">
+                <div className="space-y-3.5">
+                  <div className="flex justify-between items-center">
+                    <span className="text-[10px] font-mono uppercase tracking-widest px-2.5 py-0.5 rounded-full border border-border bg-surface-hover text-text-secondary flex items-center gap-1.5">
+                      {isLive && <span className="w-1.5 h-1.5 rounded-full bg-status-error animate-pulse" />}
+                      {meeting.status}
+                    </span>
+                    <span className="text-[10px] font-mono text-text-muted">{meeting.code}</span>
                   </div>
-                  <div className="flex items-center gap-2 text-xs text-text-muted">
-                    <Users className="w-3.5 h-3.5" />
-                    <span>Host: {meeting.hostId}</span>
-                  </div>
-                </div>
-              </div>
 
-              <div className="pt-4 border-t border-border flex gap-2">
-                <Button 
-                  variant="glow" 
-                  size="sm" 
-                  className="flex-1"
-                  icon={<Video className="w-4 h-4" />}
-                  onClick={() => navigate(`/meet/${meeting.code || 'CTX-7F82K91P'}`)}
-                  disabled={meeting.status === 'COMPLETED' || meeting.status === 'CANCELLED'}
-                >
-                  Join Room
-                </Button>
-                <Button 
-                  variant="outline" 
-                  size="sm"
-                  onClick={() => navigate(`/meetings/${meeting.id || 'm1'}`)}
-                >
-                  Details
-                </Button>
-              </div>
-            </GlassCard>
-          ))
+                  <div>
+                    <h3 className="text-base font-bold text-text-primary line-clamp-1">{meeting.title}</h3>
+                    <p className="text-xs text-text-secondary line-clamp-2 mt-1 leading-relaxed">{meeting.description || 'No agenda notes specified.'}</p>
+                  </div>
+                  
+                  <div className="space-y-1.5 pt-2 border-t border-border/60 text-xs font-mono text-text-muted">
+                    <div className="flex items-center gap-2">
+                      <Clock className="w-3 h-3 text-text-muted" />
+                      <span>{new Date(meeting.startTime).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })} ({meeting.durationMinutes} min)</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Users className="w-3 h-3 text-text-muted" />
+                      <span>Host: {meeting.hostId}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-4 border-t border-border flex items-center gap-2">
+                  <button
+                    onClick={() => navigate(`/meet/${meeting.code || 'CTX-7F82K91P'}`)}
+                    disabled={meeting.status === 'COMPLETED' || meeting.status === 'CANCELLED'}
+                    className="flex-1 px-4 py-2 rounded-full bg-foreground text-background text-xs font-semibold uppercase tracking-wider hover:opacity-90 disabled:opacity-40 transition-opacity flex items-center justify-center gap-2 shadow-minimal"
+                  >
+                    <Video className="w-3.5 h-3.5" />
+                    <span>Join Room</span>
+                  </button>
+                  <button
+                    onClick={() => navigate(`/meetings/${meeting.id || 'm1'}`)}
+                    className="px-4 py-2 rounded-full border border-border text-xs font-semibold uppercase tracking-wider hover:border-foreground/40 transition-colors"
+                  >
+                    Details
+                  </button>
+                </div>
+              </GlassCard>
+            );
+          })
         )}
       </div>
     </div>
   );
 };
+
+export default CalendarPage;

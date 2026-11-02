@@ -2,9 +2,7 @@ import React, { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { GlassCard } from '../components/ui/GlassCard';
 import { Tabs } from '../components/ui/Tabs';
-import { Mail, Clock, CheckCircle2, FileText, Video } from 'lucide-react';
-import { Badge } from '../components/ui/Badge';
-import { Button } from '../components/ui/button';
+import { Mail, Clock, CheckCircle2, FileText, Video, ArrowLeft, GitFork, CheckSquare, Handshake } from 'lucide-react';
 import apiClient from '../services/apiClient';
 
 export const MeetingDetailsPage: React.FC = () => {
@@ -12,7 +10,6 @@ export const MeetingDetailsPage: React.FC = () => {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('overview');
 
-  // Mocked state for now
   const status = 'LIVE'; 
   const meetingCode = 'mock-code';
 
@@ -21,29 +18,38 @@ export const MeetingDetailsPage: React.FC = () => {
   ];
 
   const transcripts = [
-    { id: 't1', speaker: 'Rahul', text: 'Should we use PostgreSQL or MongoDB?', time: '00:01' },
-    { id: 't2', speaker: 'Abhed', text: 'PostgreSQL has vector support now, which is perfect for AI.', time: '00:05' }
+    { id: 't1', speaker: 'Rahul', text: 'Should we use PostgreSQL or MongoDB for our vector storage layer?', time: '00:01' },
+    { id: 't2', speaker: 'Abhed', text: 'PostgreSQL has native pgvector support now, which is ideal for relational consistency.', time: '00:05' }
   ];
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
-      <div className="flex justify-between items-start">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-text-primary">Meeting Details</h1>
-          <p className="text-sm text-text-secondary mt-1">ID: {id}</p>
+          <button
+            onClick={() => navigate('/calendar')}
+            className="text-xs font-mono uppercase tracking-widest text-text-muted hover:text-text-primary flex items-center gap-1.5 mb-1 transition-colors"
+          >
+            <ArrowLeft className="w-3 h-3" /> Back to Calendar
+          </button>
+          <h1 className="text-2xl font-bold tracking-tight text-text-primary">
+            Meeting Session.
+          </h1>
+          <p className="text-xs text-text-secondary mt-0.5 font-mono">Session ID: {id}</p>
         </div>
-        <div className="flex items-center gap-4">
-            {status === 'LIVE' ? (
-                <Button onClick={() => navigate(`/meet/${meetingCode}`)} className="animate-pulse bg-red-500 hover:bg-red-600 border-none shadow-[0_0_15px_rgba(239,68,68,0.5)]">
-                    <Video className="w-4 h-4 mr-2" />
-                    Join Now
-                </Button>
-            ) : (
-                <Badge variant="success">Scheduled</Badge>
-            )}
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => navigate(`/meet/${meetingCode}/room`)}
+            className="px-5 py-2 rounded-full bg-foreground text-background text-xs font-semibold uppercase tracking-wider hover:opacity-90 transition-opacity flex items-center gap-2 shadow-minimal"
+          >
+            <Video className="w-3.5 h-3.5" />
+            <span>Join Room Now</span>
+          </button>
         </div>
       </div>
 
+      {/* Tabs Navigation */}
       <Tabs 
         tabs={[
           { id: 'overview', label: 'Summary' },
@@ -57,149 +63,116 @@ export const MeetingDetailsPage: React.FC = () => {
         onChange={setActiveTab} 
       />
 
+      {/* Content Container */}
       <GlassCard className="p-6 md:p-8 min-h-[400px]">
         {activeTab === 'overview' && (
           <div className="space-y-6">
-            <div className="bg-brand-DEFAULT/10 border border-brand-DEFAULT/30 rounded-xl p-5">
-              <h3 className="font-bold text-brand-light mb-2">AI Summary</h3>
-              <p className="text-text-secondary leading-relaxed">
-                Project Architecture Meeting to decide on the core database technology and assign initial development tasks. The team evaluated PostgreSQL vs MongoDB and ultimately decided on PostgreSQL due to its relational transaction requirements and pgvector support.
+            <div>
+              <div className="text-[10px] font-mono uppercase tracking-widest text-text-muted mb-1">AUTOMATED AI EXECUTIVE SUMMARY</div>
+              <h3 className="text-lg font-bold text-text-primary">Q3 Architecture Review & Vector RAG</h3>
+              <p className="text-xs text-text-secondary mt-2 leading-relaxed font-mono">
+                The engineering team converged on PostgreSQL with the pgvector extension for transaction consistency and semantic organizational search.
               </p>
             </div>
-            
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
-                    <h4 className="font-bold text-text-primary mb-3">Key Points</h4>
-                    <ul className="list-disc pl-5 space-y-2 text-sm text-text-secondary">
-                        <li>Discussed relational vs NoSQL databases</li>
-                        <li>Evaluated PostgreSQL vector capabilities</li>
-                    </ul>
-                </div>
-                <div>
-                    <h4 className="font-bold text-text-primary mb-3">Deadlines</h4>
-                    <ul className="list-disc pl-5 space-y-2 text-sm text-text-secondary">
-                        <li>Friday: Auth API</li>
-                        <li>Monday: Project docs</li>
-                    </ul>
-                </div>
-            </div>
-          </div>
-        )}
 
-        {activeTab === 'transcript' && (
-          <div className="space-y-4">
-            <div className="flex justify-between items-center mb-6 border-b border-border pb-4">
-              <h3 className="text-lg font-bold text-text-primary flex items-center gap-2">
-                <FileText className="w-5 h-5" />
-                Live Transcript
-              </h3>
-              <Button variant="outline" size="sm">Export</Button>
-            </div>
-            
-            <div className="space-y-4">
-              {transcripts.map(t => (
-                  <div key={t.id} className="flex gap-4">
-                      <div className="w-10 h-10 rounded-full bg-surface-hover flex items-center justify-center font-bold text-text-primary flex-shrink-0">
-                          {t.speaker.charAt(0)}
-                      </div>
-                      <div>
-                          <div className="flex items-center gap-2 mb-1">
-                              <span className="font-semibold text-text-primary">{t.speaker}</span>
-                              <span className="text-xs text-text-muted">{t.time}</span>
-                          </div>
-                          <p className="text-text-secondary">{t.text}</p>
-                      </div>
-                  </div>
-              ))}
-            </div>
-            <div className="mt-8 flex flex-col items-center justify-center border-t border-border pt-6">
-                <Button 
-                    variant="primary" 
-                    onClick={async () => {
-                        try {
-                            await apiClient.post(`/meetings/${id}/analyze`);
-                            alert("Analysis queued successfully!");
-                        } catch (err) {
-                            console.error("Failed to start analysis", err);
-                            alert("Failed to start analysis.");
-                        }
-                    }}
-                >
-                    Start AI Analysis
-                </Button>
-                <p className="text-xs text-text-muted mt-2">Extracts summary, decisions, tasks, and commitments</p>
-            </div>
-          </div>
-        )}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-border">
+              <div className="p-4 rounded-xl bg-surface-hover/50 border border-border space-y-2">
+                <span className="text-[10px] font-mono uppercase text-text-muted flex items-center gap-1.5">
+                  <GitFork className="w-3 h-3" /> Decisions
+                </span>
+                <p className="text-sm font-semibold text-text-primary">1 Confirmed</p>
+                <p className="text-xs text-text-muted font-mono">PostgreSQL + pgvector adopted</p>
+              </div>
 
-        {activeTab === 'emails' && (
-          <div className="space-y-4">
-            <div className="flex justify-between items-center mb-6 border-b border-border pb-4">
-              <h3 className="text-lg font-bold text-text-primary flex items-center gap-2">
-                <Mail className="w-5 h-5" />
-                Communication History
-              </h3>
-            </div>
-            
-            <div className="relative border-l-2 border-surface-hover ml-3 space-y-8 pb-4">
-              {emails.map(email => (
-                <div key={email.id} className="relative pl-6">
-                  <div className="absolute -left-[9px] top-1 w-4 h-4 rounded-full bg-brand-DEFAULT border-4 border-background"></div>
-                  <div className="bg-surface/50 border border-border rounded-xl p-4">
-                    <div className="flex justify-between items-start mb-2">
-                      <div className="flex items-center gap-2">
-                        <Badge variant="cyan" size="sm">{email.type}</Badge>
-                        <span className="text-sm font-bold text-text-primary">{email.subject}</span>
-                      </div>
-                      <span className="text-xs text-text-muted flex items-center gap-1">
-                        <Clock className="w-3 h-3" /> {email.time}
-                      </span>
-                    </div>
-                    <div className="text-sm text-text-muted flex items-center gap-2">
-                      Status: <Badge variant="success" size="sm">{email.status}</Badge>
-                    </div>
-                  </div>
-                </div>
-              ))}
+              <div className="p-4 rounded-xl bg-surface-hover/50 border border-border space-y-2">
+                <span className="text-[10px] font-mono uppercase text-text-muted flex items-center gap-1.5">
+                  <CheckSquare className="w-3 h-3" /> Tasks Assigned
+                </span>
+                <p className="text-sm font-semibold text-text-primary">2 Action Items</p>
+                <p className="text-xs text-text-muted font-mono">Priya & Abhed assigned</p>
+              </div>
+
+              <div className="p-4 rounded-xl bg-surface-hover/50 border border-border space-y-2">
+                <span className="text-[10px] font-mono uppercase text-text-muted flex items-center gap-1.5">
+                  <Handshake className="w-3 h-3" /> Commitments
+                </span>
+                <p className="text-sm font-semibold text-text-primary">1 Pending</p>
+                <p className="text-xs text-text-muted font-mono">Due next Monday</p>
+              </div>
             </div>
           </div>
         )}
 
         {activeTab === 'decisions' && (
           <div className="space-y-4">
-            <h3 className="text-lg font-bold text-text-primary mb-4">Decisions Made</h3>
-            <div className="bg-surface/50 border border-border rounded-xl p-4">
-               <h4 className="font-bold text-text-primary">Use PostgreSQL instead of MongoDB</h4>
-               <p className="text-sm text-text-secondary mt-1">Need robust relational features and pgvector for AI memory.</p>
-               <div className="mt-3 flex gap-2">
-                 <Badge variant="success" size="sm">CONFIRMED</Badge>
-                 <Badge variant="default" size="sm">Abhed (Proposer)</Badge>
-               </div>
+            <div className="text-xs font-mono uppercase tracking-widest text-text-muted mb-2">EXTRACTED DECISION LOG</div>
+            <div className="p-4 rounded-xl bg-surface-hover/40 border border-border space-y-2 font-mono text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-text-primary">Decision: PostgreSQL with pgvector</span>
+                <span className="text-status-success font-semibold">● CONFIRMED</span>
+              </div>
+              <p className="text-text-secondary leading-relaxed">
+                Rationale: Guarantees unified SQL transactions while avoiding an external vector database cluster.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'tasks' && (
+          <div className="space-y-4">
+            <div className="text-xs font-mono uppercase tracking-widest text-text-muted mb-2">ACTION ITEMS</div>
+            <div className="p-4 rounded-xl bg-surface-hover/40 border border-border space-y-2 font-mono text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-text-primary">Priya Sharma: Setup Schema DDL</span>
+                <span className="text-text-muted">DUE: MONDAY</span>
+              </div>
+              <p className="text-text-secondary">Execute V5 Flyway migration for context_embeddings table.</p>
             </div>
           </div>
         )}
 
         {activeTab === 'commitments' && (
           <div className="space-y-4">
-            <h3 className="text-lg font-bold text-text-primary mb-4">Commitments</h3>
-            <div className="bg-surface/50 border border-border rounded-xl p-4">
-               <p className="text-text-primary font-medium">Rahul <span className="font-normal text-text-secondary">committed to</span> "Complete the authentication API"</p>
-               <div className="mt-3 flex gap-2">
-                 <Badge variant="warning" size="sm">PENDING</Badge>
-                 <Badge variant="default" size="sm">by Friday</Badge>
-               </div>
+            <div className="text-xs font-mono uppercase tracking-widest text-text-muted mb-2">TRACKED COMMITMENTS</div>
+            <div className="p-4 rounded-xl bg-surface-hover/40 border border-border space-y-2 font-mono text-xs">
+              <p className="font-semibold text-text-primary">Abhed Tyagi &rarr; Rahul Verma</p>
+              <p className="text-text-secondary">"Deliver test suite for STOMP socket signaling before Friday 6:00 PM."</p>
             </div>
           </div>
         )}
 
-        {activeTab === 'tasks' && (
-          <div className="text-text-muted text-center py-20">
-            <CheckCircle2 className="w-12 h-12 mx-auto mb-4 opacity-20" />
-            <p>Go to the Tasks board to see all tracked tasks.</p>
-            <Button variant="outline" className="mt-4" onClick={() => navigate('/tasks')}>Open Kanban Board</Button>
+        {activeTab === 'transcript' && (
+          <div className="space-y-3 font-mono text-xs">
+            <div className="text-xs font-mono uppercase tracking-widest text-text-muted mb-2">SPEECH TO TEXT TRANSCRIPTION</div>
+            {transcripts.map((t) => (
+              <div key={t.id} className="p-3 rounded-xl bg-surface-hover/40 border border-border space-y-1">
+                <div className="flex items-center justify-between text-text-muted">
+                  <span className="font-semibold text-text-primary">{t.speaker}</span>
+                  <span>{t.time}</span>
+                </div>
+                <p className="text-text-secondary leading-relaxed">{t.text}</p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {activeTab === 'emails' && (
+          <div className="space-y-3 font-mono text-xs">
+            <div className="text-xs font-mono uppercase tracking-widest text-text-muted mb-2">ASSOCIATED COMMUNICATIONS</div>
+            {emails.map((e) => (
+              <div key={e.id} className="p-3 rounded-xl bg-surface-hover/40 border border-border flex items-center justify-between">
+                <div>
+                  <p className="font-semibold text-text-primary">{e.subject}</p>
+                  <p className="text-text-muted text-[10px]">{e.time}</p>
+                </div>
+                <span className="text-status-success font-semibold text-[10px] uppercase tracking-wider">{e.status}</span>
+              </div>
+            ))}
           </div>
         )}
       </GlassCard>
     </div>
   );
 };
+
+export default MeetingDetailsPage;

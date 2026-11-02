@@ -16,26 +16,32 @@ export const Badge: React.FC<BadgeProps> = ({
   className = '',
 }) => {
   const sizeStyles = {
-    sm: 'px-2.5 py-0.5 text-xs font-medium gap-1',
-    md: 'px-3 py-1 text-sm font-semibold gap-1.5',
+    sm: 'px-2.5 py-0.5 text-[10px] gap-1',
+    md: 'px-3 py-1 text-xs gap-1.5',
   };
 
-  const variantStyles = {
-    default: 'bg-surface-hover text-text-secondary border border-border',
-    success: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
-    warning: 'bg-amber-500/10 text-amber-400 border border-amber-500/20',
-    error: 'bg-rose-500/10 text-rose-400 border border-rose-500/20',
-    info: 'bg-blue-500/10 text-blue-400 border border-blue-500/20',
-    purple: 'bg-purple-500/10 text-purple-300 border border-purple-500/20',
-    cyan: 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/20',
+  const dotColors: Record<string, string> = {
+    success: 'bg-status-success',
+    warning: 'bg-status-warning',
+    error: 'bg-status-error',
+    info: 'bg-neutral-400',
+    purple: 'bg-neutral-300',
+    cyan: 'bg-status-success',
+    default: 'bg-neutral-400',
   };
 
   return (
     <span
-      className={`inline-flex items-center rounded-full transition-colors ${sizeStyles[size]} ${variantStyles[variant]} ${className}`}
+      className={`inline-flex items-center rounded-full font-mono uppercase tracking-widest border border-border bg-surface-hover/80 text-text-secondary select-none ${sizeStyles[size]} ${className}`}
     >
-      {icon}
+      {icon ? (
+        icon
+      ) : variant !== 'default' ? (
+        <span className={`w-1.5 h-1.5 rounded-full ${dotColors[variant] || 'bg-neutral-400'}`} />
+      ) : null}
       <span>{children}</span>
     </span>
   );
 };
+
+export default Badge;

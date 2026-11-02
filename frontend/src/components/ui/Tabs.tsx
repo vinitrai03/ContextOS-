@@ -14,23 +14,28 @@ export interface TabsProps {
 
 export const Tabs: React.FC<TabsProps> = ({ tabs, activeTab, onChange, className = '' }) => {
   return (
-    <div className={`flex border-b border-border gap-6 ${className}`}>
-      {tabs.map((tab) => (
-        <button
-          key={tab.id}
-          onClick={() => onChange(tab.id)}
-          className={`py-3 text-sm font-semibold transition-colors relative ${
-            activeTab === tab.id
-              ? 'text-brand-cyan'
-              : 'text-text-secondary hover:text-text-primary'
-          }`}
-        >
-          {tab.label}
-          {activeTab === tab.id && (
-            <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-brand-cyan rounded-t-full shadow-glow-indigo" />
-          )}
-        </button>
-      ))}
+    <div className={`flex border-b border-border gap-8 overflow-x-auto select-none ${className}`}>
+      {tabs.map((tab) => {
+        const isActive = activeTab === tab.id;
+        return (
+          <button
+            key={tab.id}
+            onClick={() => onChange(tab.id)}
+            className={`py-3.5 text-xs font-mono uppercase tracking-widest transition-all relative whitespace-nowrap ${
+              isActive
+                ? 'text-text-primary font-semibold'
+                : 'text-text-muted hover:text-text-primary'
+            }`}
+          >
+            {tab.label}
+            {isActive && (
+              <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-foreground rounded-full" />
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 };
+
+export default Tabs;

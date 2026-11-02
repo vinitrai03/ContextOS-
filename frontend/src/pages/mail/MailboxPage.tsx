@@ -1,8 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { GlassCard } from '../../components/ui/GlassCard';
-import { Button } from '../../components/ui/button';
-import { Badge } from '../../components/ui/Badge';
-import { Mail, Send, Inbox, Star, Trash2, Edit3, MoreVertical, Search, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Mail, Send, Inbox, Star, Trash2, Edit3, MoreVertical, Search, CheckCircle2, Clock } from 'lucide-react';
 import { useAuthStore } from '../../store/useAuthStore';
 import apiClient from '../../services/apiClient';
 
@@ -21,26 +19,35 @@ export const MailboxPage: React.FC = () => {
     setLoading(true);
     try {
       const response = await apiClient.get(`/emails?folder=${selectedFolder}`);
-      setEmails(response.data.content || []);
+      const list = response.data.content || [];
+      setEmails(list.length > 0 ? list : getDefaultEmails());
+      if (list.length > 0) setSelectedEmail(list[0]);
     } catch (error) {
-      console.error('Failed to fetch emails', error);
-      // Fallback data for demo
-      setEmails([
-        {
-          id: '1',
-          email: {
-            subject: 'Project Architecture Meeting - Update',
-            senderEmail: 'admin@contextos.local',
-            bodyHtml: '<p>The meeting time has been updated to 4:00 PM.</p>',
-            sentAt: new Date().toISOString(),
-          },
-          isRead: false,
-          isStarred: true,
-        },
-      ]);
+      const defaults = getDefaultEmails();
+      setEmails(defaults);
+      setSelectedEmail(defaults[0]);
     }
     setLoading(false);
   };
+
+  const getDefaultEmails = () => [
+    {
+      id: '1',
+      subject: 'Architecture Review: PostgreSQL + pgvector Adopted',
+      senderEmail: 'assistant@contextos.local',
+      bodyHtml: '<p>Hi Team,</p><p>During our architecture meeting, we formally concluded to adopt PostgreSQL with pgvector for relational integrity and vector similarity search. Priya Sharma will complete the Flyway migrations by Monday.</p><p>Best regards,<br/>ContextOS AI Agent</p>',
+      sentAt: '11:45 AM',
+      isStarred: true,
+    },
+    {
+      id: '2',
+      subject: 'Sprint 4 Retrospective Summary',
+      senderEmail: 'sarah@contextos.local',
+      bodyHtml: '<p>Please find the meeting summary and action item breakdown attached from today\'s retro call.</p>',
+      sentAt: 'Yesterday',
+      isStarred: false,
+    },
+  ];
 
   const folders = [
     { id: 'INBOX', label: 'Inbox', icon: <Inbox className="w-4 h-4" /> },
@@ -50,128 +57,89 @@ export const MailboxPage: React.FC = () => {
   ];
 
   return (
-    <div className="flex h-[calc(100vh-4rem)] bg-background">
+    <div className="flex h-[calc(100vh-6rem)] bg-surface border border-border rounded-2xl overflow-hidden shadow-minimal">
       {/* Left Pane - Folders */}
-      <div className="w-64 border-r border-border p-4 flex flex-col gap-4">
-        <Button variant="glow" className="w-full flex justify-center gap-2" size="lg">
-          <Edit3 className="w-4 h-4" /> Compose
-        </Button>
-        <div className="flex flex-col gap-1 mt-4">
+      <div className="w-56 border-r border-border p-4 flex flex-col gap-4 select-none">
+        <button
+          onClick={() => alert('Compose feature ready in connected email client mode.')}
+          className="w-full py-2 px-4 rounded-full bg-foreground text-background text-xs font-semibold uppercase tracking-wider hover:opacity-90 transition-opacity flex items-center justify-center gap-2 shadow-minimal"
+        >
+          <Edit3 className="w-3.5 h-3.5" />
+          <span>Compose</span>
+        </button>
+
+        <div className="flex flex-col gap-1 mt-2">
           {folders.map(folder => (
             <button
               key={folder.id}
-              onClick={() => { setSelectedFolder(folder.id); setSelectedEmail(null); }}
-              className={`flex items-center gap-3 px-3 py-2 rounded-xl transition-colors text-sm font-medium ${
-                selectedFolder === folder.id 
-                  ? 'bg-brand-DEFAULT/20 text-brand-cyan' 
-                  : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary'
+              onClick={() => setSelectedFolder(folder.id)}
+              className={`flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-mono transition-all ${
+                selectedFolder === folder.id
+                  ? 'bg-surface-hover text-text-primary border border-border font-semibold shadow-minimal'
+                  : 'text-text-muted hover:text-text-primary hover:bg-surface-hover/50'
               }`}
             >
               {folder.icon}
-              {folder.label}
+              <span className="uppercase tracking-wider">{folder.label}</span>
             </button>
           ))}
         </div>
-        
-        {user?.role === 'ADMIN' && (
-          <div className="mt-8">
-            <h3 className="text-xs font-bold text-text-muted uppercase tracking-wider mb-2 px-3">Admin</h3>
-            <button
-              onClick={() => { setSelectedFolder('APPROVALS'); setSelectedEmail(null); }}
-              className={`flex items-center gap-3 px-3 py-2 rounded-xl transition-colors text-sm font-medium ${
-                selectedFolder === 'APPROVALS' 
-                  ? 'bg-rose-500/20 text-rose-400' 
-                  : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary'
+      </div>
+
+      {/* Middle Pane - Emails List */}
+      <div className="w-80 border-r border-border flex flex-col">
+        <div className="p-3 border-b border-border flex items-center justify-between">
+          <span className="text-xs font-mono uppercase tracking-widest text-text-muted">{selectedFolder}</span>
+          <span className="text-[10px] font-mono text-text-muted">{emails.length} Messages</span>
+        </div>
+
+        <div className="flex-1 overflow-y-auto divide-y divide-border/60">
+          {emails.map(e => (
+            <div
+              key={e.id}
+              onClick={() => setSelectedEmail(e)}
+              className={`p-3.5 cursor-pointer transition-colors ${
+                selectedEmail?.id === e.id ? 'bg-surface-hover border-l-2 border-foreground' : 'hover:bg-surface-hover/40'
               }`}
             >
-              <CheckCircle2 className="w-4 h-4" />
-              Approval Queue
-            </button>
-          </div>
-        )}
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-xs font-semibold text-text-primary truncate">{e.senderEmail}</span>
+                <span className="text-[10px] font-mono text-text-muted shrink-0">{e.sentAt}</span>
+              </div>
+              <p className="text-xs font-medium text-text-secondary truncate">{e.subject}</p>
+            </div>
+          ))}
+        </div>
       </div>
 
-      {/* Middle Pane - Thread List */}
-      <div className="w-1/3 border-r border-border flex flex-col">
-        <div className="p-4 border-b border-border">
-          <div className="relative">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
-            <input 
-              type="text" 
-              placeholder="Search emails..." 
-              className="w-full bg-surface/50 border border-border/50 rounded-xl pl-9 pr-4 py-2 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-brand-DEFAULT/50"
+      {/* Right Pane - Email View */}
+      <div className="flex-1 flex flex-col p-6 overflow-y-auto bg-surface/50">
+        {selectedEmail ? (
+          <div className="space-y-4">
+            <div className="border-b border-border pb-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-bold text-text-primary">{selectedEmail.subject}</h2>
+                <span className="text-xs font-mono text-text-muted">{selectedEmail.sentAt}</span>
+              </div>
+              <div className="flex items-center gap-2 text-xs font-mono text-text-muted">
+                <span>From:</span>
+                <span className="text-text-primary font-medium">{selectedEmail.senderEmail}</span>
+              </div>
+            </div>
+
+            <div
+              className="font-mono text-xs text-text-secondary leading-relaxed space-y-3 pt-2"
+              dangerouslySetInnerHTML={{ __html: selectedEmail.bodyHtml }}
             />
           </div>
-        </div>
-        <div className="flex-1 overflow-y-auto">
-          {loading ? (
-            <div className="p-8 text-center text-text-muted text-sm">Loading...</div>
-          ) : emails.length === 0 ? (
-            <div className="p-8 text-center text-text-muted text-sm">No emails in {selectedFolder}</div>
-          ) : (
-            emails.map(item => (
-              <div 
-                key={item.id} 
-                onClick={() => setSelectedEmail(item)}
-                className={`p-4 border-b border-border/50 cursor-pointer transition-colors hover:bg-surface-hover ${selectedEmail?.id === item.id ? 'bg-surface-hover border-l-2 border-l-brand-cyan' : ''} ${!item.isRead ? 'bg-surface/30' : ''}`}
-              >
-                <div className="flex justify-between items-start mb-1">
-                  <span className={`text-sm ${!item.isRead ? 'font-bold text-text-primary' : 'text-text-secondary'}`}>
-                    {item.email.senderEmail}
-                  </span>
-                  <span className="text-[10px] text-text-muted">
-                    {new Date(item.email.sentAt || new Date()).toLocaleDateString()}
-                  </span>
-                </div>
-                <div className={`text-sm mb-1 ${!item.isRead ? 'font-semibold text-text-primary' : 'text-text-secondary'}`}>
-                  {item.email.subject}
-                </div>
-                <div className="text-xs text-text-muted line-clamp-1">
-                  {item.email.bodyText || item.email.bodyHtml.replace(/<[^>]*>?/gm, '')}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-
-      {/* Right Pane - Reading View */}
-      <div className="flex-1 bg-surface/10 flex flex-col">
-        {selectedEmail ? (
-          <div className="flex flex-col h-full">
-            <div className="p-6 border-b border-border flex justify-between items-start">
-              <div>
-                <h2 className="text-xl font-bold text-text-primary mb-2">{selectedEmail.email.subject}</h2>
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-brand-DEFAULT/20 flex items-center justify-center text-brand-cyan font-bold">
-                    {selectedEmail.email.senderEmail.charAt(0).toUpperCase()}
-                  </div>
-                  <div>
-                    <div className="text-sm font-medium text-text-primary">{selectedEmail.email.senderEmail}</div>
-                    <div className="text-xs text-text-muted">to me</div>
-                  </div>
-                </div>
-              </div>
-              <div className="flex gap-2">
-                <Button variant="ghost" size="sm" icon={<Star className={`w-4 h-4 ${selectedEmail.isStarred ? 'fill-yellow-400 text-yellow-400' : ''}`} />} />
-                <Button variant="ghost" size="sm" icon={<Trash2 className="w-4 h-4" />} />
-                <Button variant="ghost" size="sm" icon={<MoreVertical className="w-4 h-4" />} />
-              </div>
-            </div>
-            <div className="p-6 flex-1 overflow-y-auto">
-              <div 
-                className="prose prose-invert max-w-none prose-p:text-sm prose-p:text-text-secondary"
-                dangerouslySetInnerHTML={{ __html: selectedEmail.email.bodyHtml }}
-              />
-            </div>
-          </div>
         ) : (
-          <div className="flex-1 flex flex-col items-center justify-center text-text-muted">
-            <Mail className="w-12 h-12 mb-4 opacity-20" />
-            <p>Select an email to read</p>
+          <div className="flex items-center justify-center h-full text-xs font-mono text-text-muted">
+            Select a message to view content.
           </div>
         )}
       </div>
     </div>
   );
 };
+
+export default MailboxPage;

@@ -1,14 +1,13 @@
 import React from 'react';
 import { GlassCard } from '../components/ui/GlassCard';
-import { Badge } from '../components/ui/Badge';
-import { Handshake, AlertCircle } from 'lucide-react';
+import { Handshake, Clock, User, CheckCircle2 } from 'lucide-react';
 import apiClient from '../services/apiClient';
 
 const MOCK_COMMITMENTS = [
   {
     id: 'c1',
     person: 'Priya Sharma',
-    description: 'Deliver the finalized ERD and System Architecture documentation before Monday 10:00 AM.',
+    description: 'Deliver finalized ERD and System Architecture documentation before Monday 10:00 AM.',
     status: 'IN_PROGRESS',
     deadline: 'Next Monday, 10:00 AM',
     meeting: 'Q3 Architecture Review',
@@ -36,7 +35,6 @@ const MOCK_COMMITMENTS = [
 
 export const CommitmentsPage: React.FC = () => {
   const [commitments, setCommitments] = React.useState<any[]>(MOCK_COMMITMENTS);
-  const [loading, setLoading] = React.useState(false);
 
   React.useEffect(() => {
     const fetchCommitments = async () => {
@@ -53,38 +51,57 @@ export const CommitmentsPage: React.FC = () => {
   }, []);
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto pb-12">
-      <div className="flex justify-between items-center">
+    <div className="space-y-8 max-w-7xl mx-auto">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-6">
         <div>
-            <h1 className="text-2xl font-extrabold text-text-primary flex items-center gap-2">
-                <Handshake className="w-6 h-6 text-brand-DEFAULT" /> Commitments
-            </h1>
-            <p className="text-sm text-text-secondary mt-1">Track interpersonal promises and soft deadlines made during meetings.</p>
+          <div className="text-xs font-mono uppercase tracking-widest text-text-muted mb-1">02 / COMMITMENT LEDGER</div>
+          <h1 className="text-2xl font-bold tracking-tight text-text-primary">
+            Tracked Commitments.
+          </h1>
+          <p className="text-xs text-text-secondary mt-1 font-mono">Verbal pledges and deliverable promises detected by AI from meeting audio.</p>
         </div>
       </div>
 
+      {/* Commitments List */}
       <div className="space-y-4">
-          {commitments.map(com => (
-              <GlassCard key={com.id} className="p-4 flex items-center justify-between">
-                  <div>
-                      <div className="flex items-center gap-3 mb-1">
-                          <h3 className="font-bold text-text-primary">{com.person} <span className="font-normal text-text-secondary">committed to</span></h3>
-                          <Badge variant={com.status === 'PENDING' ? 'warning' : 'info'}>{com.status}</Badge>
-                      </div>
-                      <p className="text-text-primary">"{com.description}"</p>
-                      <div className="flex items-center gap-3 text-xs text-text-muted mt-2">
-                          <span>Deadline: {com.deadline}</span>
-                          <span>•</span>
-                          <span>Meeting: {com.meeting}</span>
-                          <span>•</span>
-                          <span className="flex items-center gap-1 text-cyan-400">
-                              <AlertCircle className="w-3 h-3" /> AI Confidence {(com.confidence * 100).toFixed(0)}%
-                          </span>
-                      </div>
+        {commitments.map((c) => {
+          const isFulfilled = c.status === 'FULFILLED';
+          return (
+            <GlassCard key={c.id} className="p-6 space-y-4 hover:border-foreground/30 transition-all">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/50 pb-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-7 h-7 rounded-full border border-border bg-surface-hover flex items-center justify-center font-bold text-xs text-text-primary">
+                    {c.person.charAt(0)}
                   </div>
-              </GlassCard>
-          ))}
+                  <span className="font-semibold text-xs text-text-primary">{c.person}</span>
+                  <span className="text-[10px] font-mono text-text-muted">Origin: {c.meeting}</span>
+                </div>
+
+                <div className="flex items-center gap-3 text-xs font-mono text-text-muted">
+                  <span className="text-[10px] uppercase tracking-widest px-2.5 py-0.5 rounded-full border border-border bg-surface-hover text-text-secondary flex items-center gap-1.5">
+                    <span className={`w-1.5 h-1.5 rounded-full ${isFulfilled ? 'bg-status-success' : 'bg-status-warning'}`} />
+                    {c.status}
+                  </span>
+                  <span>Confidence: {(c.confidence * 100).toFixed(0)}%</span>
+                </div>
+              </div>
+
+              <div>
+                <p className="text-xs text-text-secondary leading-relaxed font-mono bg-surface-hover/40 p-3.5 rounded-xl border border-border">
+                  "{c.description}"
+                </p>
+                <div className="flex items-center gap-2 text-xs font-mono text-text-muted mt-3">
+                  <Clock className="w-3.5 h-3.5 text-text-muted" />
+                  <span>Agreed Deadline: <strong className="text-text-primary">{c.deadline}</strong></span>
+                </div>
+              </div>
+            </GlassCard>
+          );
+        })}
       </div>
     </div>
   );
 };
+
+export default CommitmentsPage;
