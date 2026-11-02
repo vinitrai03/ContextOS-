@@ -23,37 +23,51 @@ export const DEFAULT_DEMO_USER: User = {
   title: 'System Administrator',
 };
 
-const getStoredToken = () => localStorage.getItem('token');
-const getStoredRefreshToken = () => localStorage.getItem('refreshToken');
+const getStoredToken = () => localStorage.getItem('token') || 'demo_jwt_token_contextos_admin';
+const getStoredRefreshToken = () => localStorage.getItem('refreshToken') || 'demo_refresh_token_contextos';
 const getStoredUser = () => {
   const user = localStorage.getItem('user');
-  return user ? JSON.parse(user) : null;
+  if (user) {
+    try {
+      return JSON.parse(user);
+    } catch {
+      return DEFAULT_DEMO_USER;
+    }
+  }
+  return DEFAULT_DEMO_USER;
 };
 
 export const useAuthStore = create<AuthState>((set) => ({
-  user: getStoredUser() || DEFAULT_DEMO_USER,
-  isAuthenticated: !!getStoredToken(),
+  user: getStoredUser(),
+  isAuthenticated: true,
   token: getStoredToken(),
   refreshToken: getStoredRefreshToken(),
-  isDemoMode: false,
+  isDemoMode: true,
   
   login: (email: string, role: Role) => {
-    // This is the fallback demo login. The actual login should use setAuth
     const name = email.split('@')[0];
     const formattedName = name.charAt(0).toUpperCase() + name.slice(1);
+    const user: User = {
+      id: `usr_${Date.now()}`,
+      name: formattedName || (role === 'ADMIN' ? 'Admin User' : 'Participant User'),
+      email,
+      role,
+      avatarUrl: role === 'ADMIN' 
+        ? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150'
+        : 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150',
+      title: role === 'ADMIN' ? 'System Administrator' : 'Project Contributor',
+    };
+    const token = 'mock_jwt_token_user_logged_in';
+    const refreshToken = 'mock_refresh_token';
+    localStorage.setItem('user', JSON.stringify(user));
+    localStorage.setItem('token', token);
+    localStorage.setItem('refreshToken', refreshToken);
     set({
-      user: {
-        id: `usr_${Date.now()}`,
-        name: formattedName || (role === 'ADMIN' ? 'Admin User' : 'Participant User'),
-        email,
-        role,
-        avatarUrl: role === 'ADMIN' 
-          ? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150'
-          : 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150',
-        title: role === 'ADMIN' ? 'System Administrator' : 'Project Contributor',
-      },
+      user,
       isAuthenticated: true,
-      token: 'mock_jwt_token_user_logged_in',
+      token,
+      refreshToken,
+      isDemoMode: true,
     });
   },
   

@@ -89,7 +89,7 @@ export const DashboardPage: React.FC = () => {
           </div>
         </div>
         <button
-          onClick={() => navigate('/meet/mock%20code/room')}
+          onClick={() => navigate('/meet/CTX-7F82K91P')}
           className="px-5 py-2 rounded-full bg-foreground text-background text-xs font-semibold uppercase tracking-wider hover:opacity-90 transition-opacity flex items-center gap-2 shadow-minimal"
         >
           <span>Join Meeting Room</span>

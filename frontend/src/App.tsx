@@ -16,6 +16,11 @@ import VideoRoom from './pages/meet/VideoRoom';
 import { TasksPage } from './pages/TasksPage';
 import { DecisionsPage } from './pages/DecisionsPage';
 import { CommitmentsPage } from './pages/CommitmentsPage';
+import { ContextGraphPage } from './pages/ContextGraphPage';
+import { AiSearchPage } from './pages/AiSearchPage';
+import { DocumentsPage } from './pages/DocumentsPage';
+import { AnalyticsPage } from './pages/AnalyticsPage';
+import { AuditLogsPage } from './pages/AuditLogsPage';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -43,15 +48,15 @@ export const App: React.FC = () => {
             <Route path="/tasks" element={<TasksPage />} />
             <Route path="/decisions" element={<DecisionsPage />} />
             <Route path="/commitments" element={<CommitmentsPage />} />
-            <Route path="/graph" element={<DashboardPage />} />
-            <Route path="/ai-search" element={<DashboardPage />} />
-            <Route path="/documents" element={<DashboardPage />} />
-            <Route path="/analytics" element={<DashboardPage />} />
+            <Route path="/graph" element={<ContextGraphPage />} />
+            <Route path="/ai-search" element={<AiSearchPage />} />
+            <Route path="/documents" element={<DocumentsPage />} />
+            <Route path="/analytics" element={<AnalyticsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
-            <Route path="/audit-logs" element={<DashboardPage />} />
+            <Route path="/audit-logs" element={<AuditLogsPage />} />
           </Route>
 
-          {/* Fallback */}
+          {/* Conferencing Routes */}
           <Route path="/meet/:code" element={<PreJoinLobby />} />
           <Route path="/meet/:code/room" element={<VideoRoom />} />
           <Route path="*" element={<Navigate to="/" replace />} />

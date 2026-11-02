@@ -76,10 +76,10 @@ export const LandingPage: React.FC = () => {
         </div>
 
         <nav className="hidden md:flex items-center gap-8 text-xs font-mono uppercase tracking-widest text-text-secondary">
-          <span className="hover:text-text-primary cursor-pointer transition-colors" onClick={() => navigate('/meet/mock%20code/room')}>Conferencing</span>
-          <span className="hover:text-text-primary cursor-pointer transition-colors" onClick={() => navigate('/dashboard')}>Decision Log</span>
+          <span className="hover:text-text-primary cursor-pointer transition-colors" onClick={() => navigate('/meet/CTX-7F82K91P')}>Conferencing</span>
+          <span className="hover:text-text-primary cursor-pointer transition-colors" onClick={() => navigate('/decisions')}>Decision Log</span>
           <span className="hover:text-text-primary cursor-pointer transition-colors" onClick={() => navigate('/email')}>Email Hub</span>
-          <span className="hover:text-text-primary cursor-pointer transition-colors" onClick={() => navigate('/dashboard')}>Memory Graph</span>
+          <span className="hover:text-text-primary cursor-pointer transition-colors" onClick={() => navigate('/graph')}>Memory Graph</span>
         </nav>
 
         <div className="flex items-center gap-3">
@@ -125,7 +125,7 @@ export const LandingPage: React.FC = () => {
               <ArrowRight className="w-4 h-4" />
             </button>
             <button
-              onClick={() => navigate('/meet/mock%20code/room')}
+              onClick={() => navigate('/meet/CTX-7F82K91P')}
               className="px-6 py-3 rounded-full border border-border text-text-primary hover:border-foreground/40 font-semibold text-xs tracking-wider uppercase flex items-center gap-2 transition-colors"
             >
               <Video className="w-4 h-4 text-text-secondary" />
@@ -238,7 +238,7 @@ export const LandingPage: React.FC = () => {
             <p className="text-sm text-text-secondary leading-relaxed">{workflowSteps[activeStep].desc}</p>
             <div className="pt-2">
               <button
-                onClick={() => navigate(activeStep === 0 ? '/meet/mock%20code/room' : activeStep === 2 ? '/email' : '/dashboard')}
+                onClick={() => navigate(activeStep === 0 ? '/meet/CTX-7F82K91P' : activeStep === 2 ? '/email' : '/dashboard')}
                 className="px-4 py-2 rounded-full border border-border hover:border-foreground/40 text-xs font-semibold uppercase tracking-wider flex items-center gap-2 transition-colors"
               >
                 <span>Launch {workflowSteps[activeStep].title.split(' ')[0]}</span>
