@@ -356,7 +356,7 @@ export function SignInPage({
           <div className='cx-mbrand'>ContextOS.</div>
           <div className='cx-actions'>
             <a className='cx-pill' href={signup ? '/login' : requestAccessHref}>
-              {signup ? 'Sign in' : 'Request access'}
+              {signup ? 'Sign in' : 'Sign up'}
             </a>
             <button className='cx-theme' type='button' onClick={toggleTheme}>
               Theme
