@@ -1,0 +1,856 @@
+/**
+ * REAL BACKEND (Supabase). Used once real Supabase keys are in .env.local.
+ * Same request/response shapes as the mock (lib/types.ts), so the screens don't change.
+ *
+ *   GET    /api/dashboard
+ *   GET    /api/meetings                  POST /api/meetings         (create + invitations)
+ *   POST   /api/meetings/join             { code }
+ *   GET    /api/meetings/:id              (meeting + participants; opening it joins you)
+ *   GET    /api/meetings/:id/live         (Server-Sent Events: transcript, notes, chat, end)
+ *   POST   /api/meetings/:id/chat         { text }
+ *   POST   /api/meetings/:id/end          (host only: ends call, saves notes, emails them)
+ *   GET    /api/meetings/:id/recap
+ *   GET    /api/tasks                     PATCH /api/tasks/:id       { done }
+ *   GET    /api/broadcast/sample          POST /api/broadcast/parse  (multipart "file")
+ *   POST   /api/broadcast/draft           { instruction, recipients }
+ *   POST   /api/broadcast/send            { draft, recipients }
+ *   GET    /api/knowledge/suggestions     POST /api/knowledge/ask    { question }
+ *
+ * Every handler runs as the signed-in user, so the database's row level security
+ * (supabase/migrations/0002) decides what they can see and change. The admin client is
+ * used only for joining a meeting and writing the email log, after checks done here.
+ */
+import { NextRequest, NextResponse } from 'next/server';
+import type { SupabaseClient, User } from '@supabase/supabase-js';
+import { supabaseAdmin, supabaseServer } from '@/lib/supabase/server';
+import { fillTemplate, isEmailConfigured, sendEmails, type OutgoingEmail } from './email';
+import { parseRecipients } from './mock';
+import { aiDraftEmail, aiPickDecision, aiResolveInvitees, aiSummarizeMeeting, isAIConfigured } from './ai';
+import type {
+  CreateMeetingInput,
+  CreateMeetingResult,
+  Dashboard,
+  EmailDraft,
+  KnowledgeAnswer,
+  LiveEvent,
+  Meeting,
+  MeetingDetail,
+  Participant,
+  Profile,
+  Recap,
+  RecentDecision,
+  Recipient,
+  SendResult,
+  Task,
+} from '@/lib/types';
+
+// ---------- database row shapes ----------
+type MeetingRow = {
+  id: string;
+  title: string;
+  code: string;
+  starts_at: string;
+  ended_at: string | null;
+  status: 'upcoming' | 'live' | 'past';
+  host_id: string | null;
+  attendees_count: number;
+  require_sign_in: boolean;
+  expire_link: boolean;
+  automation: Partial<CreateMeetingInput['automation']> | null;
+};
+type ParticipantRow = { id: string; user_id: string | null; name: string; initials: string; email: string; attended: boolean };
+type TaskRow = {
+  id: string;
+  meeting_id: string;
+  title: string;
+  owner_email: string;
+  owner_name: string;
+  due_at: string | null;
+  done: boolean;
+  reminded_text: string | null;
+  created_at: string;
+  meetings?: { title: string } | null;
+};
+type NotesRow = { conclusion: string; key_points: string[]; follow_up_subject: string | null; follow_up_body: string | null };
+type DecisionRow = {
+  id: string;
+  question: string | null;
+  decision: string;
+  why: string;
+  alternatives: string;
+  history: KnowledgeAnswer['history'] | null;
+  decided_at: string;
+  meetings?: { title: string } | null;
+};
+
+type Ctx = { req: NextRequest; db: SupabaseClient; user: User; email: string; name: string };
+
+// ---------- helpers ----------
+const ok = (data: unknown) => NextResponse.json(data);
+const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+
+function initialsOf(name: string) {
+  const parts = name.trim().split(/[\s._-]+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? parts[0]?.[1] ?? '')).toUpperCase() || 'U';
+}
+const nameFromEmail = (e: string) =>
+  e.split('@')[0].split(/[._-]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+
+function check<T>(res: { data: T; error: { message: string } | null }): T {
+  if (res.error) throw new Error(res.error.message);
+  return res.data;
+}
+
+function toMeeting(m: MeetingRow, notesReady = false): Meeting {
+  return {
+    id: m.id,
+    title: m.title,
+    startsAt: m.starts_at,
+    status: m.status,
+    attendees: m.attendees_count,
+    code: m.code,
+    notesReady: notesReady || undefined,
+  };
+}
+
+function toTask(t: TaskRow, myEmail: string, source?: string): Task {
+  return {
+    id: t.id,
+    title: t.title,
+    owner: t.owner_email === myEmail ? 'You' : t.owner_name || t.owner_email,
+    mine: t.owner_email === myEmail,
+    due: t.due_at ?? t.created_at,
+    source: source ?? t.meetings?.title ?? 'Meeting',
+    sourceMeetingId: t.meeting_id,
+    reminded: t.reminded_text ?? undefined,
+    done: t.done,
+  };
+}
+
+function makeCode() {
+  const r = (n: number) => Array.from({ length: n }, () => 'abcdefghijklmnopqrstuvwxyz'[Math.floor(Math.random() * 26)]).join('');
+  return `${r(3)}-${r(4)}-${r(3)}`;
+}
+
+/** Ids of meetings the user hosts or is on the list for. */
+async function myMeetingIds(c: Ctx) {
+  const hosted = check(await c.db.from('meetings').select('id').eq('host_id', c.user.id)) as { id: string }[];
+  const joined = check(
+    await c.db.from('meeting_participants').select('meeting_id').or(`user_id.eq.${c.user.id},email.eq."${c.email.replace(/"/g, '')}"`),
+  ) as { meeting_id: string }[];
+  return [...new Set([...hosted.map((m) => m.id), ...joined.map((p) => p.meeting_id)])];
+}
+
+async function notesReadySet(c: Ctx, ids: string[]) {
+  if (!ids.length) return new Set<string>();
+  const rows = check(await c.db.from('meeting_notes').select('meeting_id').in('meeting_id', ids)) as { meeting_id: string }[];
+  return new Set(rows.map((r) => r.meeting_id));
+}
+
+async function getMeeting(c: Ctx, id: string) {
+  if (!UUID.test(id)) return null;
+  return check(await c.db.from('meetings').select('*').eq('id', id).maybeSingle()) as MeetingRow | null;
+}
+
+/** Writes sent/failed emails to the log (admin client: the log is append-only from the server). */
+async function logEmails(kind: string, refId: string, createdBy: string, subject: string, results: { to: string; ok: boolean; error?: string }[]) {
+  if (!results.length) return;
+  const rows = results.map((r) => ({
+    kind,
+    ref_id: refId,
+    to_email: r.to,
+    subject,
+    status: r.ok ? 'sent' : 'failed',
+    error: r.error ?? null,
+    created_by: createdBy,
+  }));
+  const { error } = await supabaseAdmin().from('email_log').insert(rows);
+  if (error) console.error('[email_log]', error.message);
+}
+
+/**
+ * Every user needs a profile row (meetings point at it). The sign-up trigger should make one,
+ * but if it's missing we create it here, once per server run.
+ */
+const profileChecked = new Set<string>();
+async function ensureProfile(c: Ctx) {
+  if (profileChecked.has(c.user.id)) return;
+  const admin = supabaseAdmin();
+  const { data } = await admin.from('profiles').select('id').eq('id', c.user.id).maybeSingle();
+  if (!data) {
+    const { error } = await admin.from('profiles').insert({
+      id: c.user.id,
+      email: c.email,
+      full_name: c.name,
+      initials: initialsOf(c.name),
+      avatar_url: (c.user.user_metadata?.avatar_url as string | undefined) ?? null,
+    });
+    if (error && error.code !== '23505') throw new Error(`Could not create your profile: ${error.message}`);
+  }
+  profileChecked.add(c.user.id);
+}
+
+// ---------- router ----------
+export async function handleReal(req: NextRequest, path: string[]) {
+  const db = await supabaseServer();
+  const {
+    data: { user },
+  } = await db.auth.getUser();
+  if (!user) return fail('Please sign in again.', 401);
+
+  const email = (user.email ?? '').toLowerCase();
+  const name = (user.user_metadata?.full_name as string | undefined) || nameFromEmail(email) || 'You';
+  const c: Ctx = { req, db, user, email, name };
+  await ensureProfile(c);
+  const [a, b, d] = path;
+  const method = req.method;
+
+  if (method === 'GET') {
+    if (a === 'dashboard') return dashboard(c);
+    if (a === 'meetings' && !b) return listMeetings(c);
+    if (a === 'meetings' && b && !d) return meetingDetail(c, b);
+    if (a === 'meetings' && b && d === 'live') return live(c, b);
+    if (a === 'meetings' && b && d === 'recap') return recap(c, b);
+    if (a === 'tasks' && !b) return listTasks(c);
+    if (a === 'broadcast' && b === 'sample') return ok(SAMPLE);
+    if (a === 'knowledge' && b === 'suggestions') return suggestions(c);
+    if (a === 'knowledge' && b === 'recent') return recentDecisions(c);
+    if (a === 'profile' && !b) return getProfile(c);
+  }
+  if (method === 'POST') {
+    if (a === 'meetings' && !b) return createMeeting(c);
+    if (a === 'meetings' && b === 'join') return joinByCode(c);
+    if (a === 'meetings' && b && d === 'chat') return chat(c, b);
+    if (a === 'meetings' && b && d === 'end') return endMeeting(c, b);
+    if (a === 'broadcast' && b === 'parse') return parse(c);
+    if (a === 'broadcast' && b === 'draft') return draft(c);
+    if (a === 'broadcast' && b === 'send') return sendBroadcast(c);
+    if (a === 'knowledge' && b === 'ask') return ask(c);
+  }
+  if (method === 'PATCH' && a === 'tasks' && b) return setTaskDone(c, b);
+  if (method === 'PATCH' && a === 'profile' && !b) return updateProfile(c);
+  return fail('Not found', 404);
+}
+
+// ---------- home ----------
+async function dashboard(c: Ctx) {
+  const ids = await myMeetingIds(c);
+  const startOfDay = new Date();
+  startOfDay.setHours(0, 0, 0, 0);
+  const endOfDay = new Date(startOfDay.getTime() + 86_400_000);
+  const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
+
+  const [meetings, todayMeetings, emails, notes, broadcasts] = await Promise.all([
+    ids.length
+      ? c.db.from('meetings').select('*').in('id', ids).neq('status', 'past').order('starts_at').limit(20)
+      : Promise.resolve({ data: [], error: null }),
+    ids.length
+      ? c.db
+          .from('meetings')
+          .select('id', { count: 'exact', head: true })
+          .in('id', ids)
+          .gte('starts_at', startOfDay.toISOString())
+          .lt('starts_at', endOfDay.toISOString())
+      : Promise.resolve({ count: 0, error: null }),
+    c.db.from('email_log').select('id', { count: 'exact', head: true }).eq('status', 'sent').gte('created_at', weekAgo),
+    c.db.from('meeting_notes').select('meeting_id', { count: 'exact', head: true }),
+    c.db.from('broadcasts').select('id,title,audience,status').in('status', ['sent', 'scheduled']).order('created_at', { ascending: false }).limit(3),
+  ]);
+  const all = check(meetings) as MeetingRow[];
+  const live = all.filter((m) => m.status === 'live');
+  const upcoming = [...live, ...all.filter((m) => m.status !== 'live')].slice(0, 3);
+
+  const data: Dashboard = {
+    stats: { meetingsToday: todayMeetings.count ?? 0, emailsThisWeek: emails.count ?? 0, notesWritten: notes.count ?? 0 },
+    upcoming: upcoming.map((m) => toMeeting(m)),
+    broadcasts: (check(broadcasts) as { id: string; title: string; audience: string; status: 'sent' | 'scheduled' }[]) ?? [],
+  };
+  return ok(data);
+}
+
+// ---------- meetings ----------
+async function listMeetings(c: Ctx) {
+  const ids = await myMeetingIds(c);
+  if (!ids.length) return ok([]);
+  const rows = check(await c.db.from('meetings').select('*').in('id', ids)) as MeetingRow[];
+  const ready = await notesReadySet(c, ids);
+  const rank = { live: 0, upcoming: 1, past: 2 } as const;
+  rows.sort((x, y) => {
+    if (x.status !== y.status) return rank[x.status] - rank[y.status];
+    const dt = new Date(x.starts_at).getTime() - new Date(y.starts_at).getTime();
+    return x.status === 'past' ? -dt : dt; // past: newest first
+  });
+  return ok(rows.map((m) => toMeeting(m, ready.has(m.id))));
+}
+
+async function createMeeting(c: Ctx) {
+  const input = (await c.req.json()) as CreateMeetingInput;
+  const title = (input.title ?? '').trim().slice(0, 200) || 'Untitled meeting';
+  const later = input.when === 'later' && input.startsAt;
+  const startsAt = later ? new Date(input.startsAt!) : new Date();
+  if (Number.isNaN(startsAt.getTime())) return fail('That start time is not a valid date.');
+
+  // Insert with a fresh code; retry if the code is already taken
+  let meeting: MeetingRow | null = null;
+  for (let i = 0; i < 5 && !meeting; i++) {
+    const res = await c.db
+      .from('meetings')
+      .insert({
+        title,
+        code: makeCode(),
+        starts_at: startsAt.toISOString(),
+        status: later ? 'upcoming' : 'live',
+        host_id: c.user.id,
+        invite_prompt: input.invite?.slice(0, 2000) ?? null,
+        require_sign_in: !!input.access?.requireSignIn,
+        waiting_room: !!input.access?.waitingRoom,
+        expire_link: input.access?.expireLink !== false,
+        automation: input.automation ?? {},
+      })
+      .select('*')
+      .single();
+    if (res.error && res.error.code !== '23505') throw new Error(res.error.message);
+    meeting = (res.data as MeetingRow) ?? null;
+  }
+  if (!meeting) throw new Error('Could not create a meeting code. Please try again.');
+
+  // The host is always on the list
+  const inviteText = (input.invite ?? '').trim();
+  let invitees = [...new Set(inviteText.match(EMAIL)?.map((e) => e.toLowerCase()) ?? [])].filter((e) => e !== c.email);
+
+  // Group names ("all CSE third year"): the AI picks matching people from the signed-up users
+  let resolvedByAI = false;
+  const groupText = inviteText.replace(EMAIL, '').replace(/[,;]/g, ' ').trim();
+  if (groupText.length > 2 && isAIConfigured) {
+    const dir = check(await supabaseAdmin().from('profiles').select('email,full_name,role').limit(2000)) as {
+      email: string;
+      full_name: string;
+      role: string;
+    }[];
+    const picked = await aiResolveInvitees(
+      groupText,
+      dir.filter((p) => p.email !== c.email).map((p) => ({ email: p.email, name: p.full_name, role: p.role })),
+    );
+    if (picked?.length) {
+      resolvedByAI = true;
+      invitees = [...new Set([...invitees, ...picked])];
+    }
+  }
+  const people = [
+    { meeting_id: meeting.id, user_id: c.user.id, email: c.email, name: c.name, initials: initialsOf(c.name), role: 'host' },
+    ...invitees.slice(0, 500).map((e) => {
+      const n = nameFromEmail(e);
+      return { meeting_id: meeting!.id, user_id: null, email: e, name: n, initials: initialsOf(n), role: 'attendee' };
+    }),
+  ];
+  check(await c.db.from('meeting_participants').upsert(people, { onConflict: 'meeting_id,email', ignoreDuplicates: true }));
+
+  const joinUrl = `${c.req.nextUrl.origin}/meetings/${meeting.id}/live`;
+  const steps = [`Secure link created${meeting.require_sign_in ? ', sign-in required' : ''}`];
+  if (resolvedByAI) steps.push(`The AI worked out who "${groupText.slice(0, 60)}" means`);
+  if (invitees.length) steps.push(`${invitees.length} ${invitees.length === 1 ? 'person' : 'people'} added to the invite list`);
+  else if (inviteText)
+    steps.push(
+      isAIConfigured
+        ? `Nobody matched "${groupText.slice(0, 60)}" yet: only people who have signed up can be found. Paste email addresses to invite others`
+        : 'Invite list is empty: paste email addresses to invite people (group names need the AI key)',
+    );
+
+  let invited = 0;
+  if (input.automation?.invitations && invitees.length) {
+    if (isEmailConfigured) {
+      const when = startsAt.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+      const subject = `Invitation: ${title}`;
+      const mails: OutgoingEmail[] = invitees.map((to) => ({
+        to,
+        subject,
+        text: `Hi ${nameFromEmail(to)},\n\n${c.name} invited you to "${title}" on ${when}.\n\nJoin here: ${joinUrl}\nMeeting code: ${meeting!.code}\n\nSent with ContextOS`,
+      }));
+      const results = await sendEmails(mails);
+      await logEmails('invitation', meeting.id, c.user.id, subject, results);
+      invited = results.filter((r) => r.ok).length;
+      steps.push(`Invitation sent to ${invited} ${invited === 1 ? 'person' : 'people'}`);
+      const failed = results.length - invited;
+      if (failed) steps.push(`${failed} invitation${failed === 1 ? '' : 's'} could not be delivered`);
+    } else {
+      steps.push('Invitations saved; they will be emailed once email is set up');
+    }
+  }
+  if (input.automation?.notes) steps.push('Notes will be saved while the meeting runs');
+
+  const result: CreateMeetingResult = { meeting: toMeeting(meeting), joinUrl, invited, steps };
+  return ok(result);
+}
+
+async function joinByCode(c: Ctx) {
+  const { code } = (await c.req.json()) as { code?: string };
+  const clean = (code ?? '').trim().toLowerCase();
+  if (!clean) return fail('Enter a meeting code.');
+  const m = check(await c.db.from('meetings').select('id').eq('code', clean).maybeSingle()) as { id: string } | null;
+  return m ? ok({ id: m.id }) : fail('No meeting found with that code', 404);
+}
+
+/** Opening a meeting adds you to it (unless it's invite-only and you weren't invited). */
+async function meetingDetail(c: Ctx, id: string) {
+  const m = await getMeeting(c, id);
+  if (!m) return fail('Meeting not found', 404);
+
+  const admin = supabaseAdmin();
+  const list = check(
+    await admin.from('meeting_participants').select('id,user_id,name,initials,email,attended').eq('meeting_id', id).order('created_at'),
+  ) as ParticipantRow[];
+  const me = list.find((p) => p.user_id === c.user.id || p.email === c.email);
+  const isHost = m.host_id === c.user.id;
+
+  if (!me && !isHost) {
+    if (m.status === 'past' && m.expire_link) return fail('This meeting has ended and its link no longer works.', 410);
+    const hasInviteList = list.some((p) => p.user_id !== m.host_id);
+    if (m.require_sign_in && hasInviteList) return fail("You're not on the invite list for this meeting.", 403);
+  }
+
+  // Join (or mark yourself present) while the meeting is on
+  if (m.status !== 'past' && (!me || !me.attended || !me.user_id)) {
+    const row = {
+      meeting_id: id,
+      user_id: c.user.id,
+      email: c.email,
+      name: me?.name || c.name,
+      initials: me?.initials || initialsOf(c.name),
+      attended: true,
+      joined_at: new Date().toISOString(),
+    };
+    check(await admin.from('meeting_participants').upsert(row, { onConflict: 'meeting_id,email' }));
+    const { count } = await admin.from('meeting_participants').select('id', { count: 'exact', head: true }).eq('meeting_id', id).eq('attended', true);
+    await admin.from('meetings').update({ attendees_count: count ?? 0 }).eq('id', id);
+    if (!me) list.push({ id: 'me', ...row });
+    else Object.assign(me, row);
+  }
+
+  const shown = list.filter((p) => p.attended || p.user_id === m.host_id);
+  const participants: Participant[] = shown.map((p) => ({
+    id: p.id,
+    name: p.user_id === c.user.id ? 'You' : p.name,
+    initials: p.initials || initialsOf(p.name),
+  }));
+  const ready = await notesReadySet(c, [id]);
+  const data: MeetingDetail = { meeting: toMeeting(m, ready.has(id)), participants };
+  return ok(data);
+}
+
+/** Server-Sent Events. Sends what's already there, then checks for new rows every 2 seconds. */
+async function live(c: Ctx, id: string) {
+  const m = await getMeeting(c, id);
+  if (!m) return fail('Meeting not found', 404);
+
+  const enc = new TextEncoder();
+  const last = { tr: 0, item: 0, chat: 0 };
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let closed = false;
+  const started = Date.now();
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (ev: LiveEvent) => !closed && controller.enqueue(enc.encode(`data: ${JSON.stringify(ev)}\n\n`));
+      const close = () => {
+        if (closed) return;
+        closed = true;
+        clearInterval(timer);
+        try {
+          controller.close();
+        } catch {}
+      };
+
+      const poll = async (first: boolean) => {
+        const [tr, items, chat, meeting] = await Promise.all([
+          c.db.from('transcript_lines').select('id,speaker,text,highlight').eq('meeting_id', id).gt('id', last.tr).order('id').limit(200),
+          c.db.from('live_items').select('id,kind,text').eq('meeting_id', id).gt('id', last.item).order('id').limit(200),
+          c.db.from('chat_messages').select('id,user_id,sender_name,text').eq('meeting_id', id).gt('id', last.chat).order('id').limit(200),
+          c.db.from('meetings').select('status').eq('id', id).maybeSingle(),
+        ]);
+        for (const l of (tr.data ?? []) as { id: number; speaker: string; text: string; highlight: boolean }[]) {
+          last.tr = l.id;
+          send({ type: 'transcript', line: { id: String(l.id), speaker: l.speaker, text: l.text, highlight: l.highlight } });
+        }
+        for (const it of (items.data ?? []) as { id: number; kind: 'keypoint' | 'action'; text: string }[]) {
+          last.item = it.id;
+          send({ type: it.kind, text: it.text });
+        }
+        for (const msg of (chat.data ?? []) as { id: number; user_id: string | null; sender_name: string; text: string }[]) {
+          last.chat = msg.id;
+          const mine = msg.user_id === c.user.id;
+          // The page shows your own new messages straight away, so only replay them on first load
+          if (first || !mine) send({ type: 'chat', from: mine ? 'You' : msg.sender_name, text: msg.text });
+        }
+        if ((meeting.data as { status?: string } | null)?.status === 'past') {
+          send({ type: 'end' });
+          close();
+        }
+      };
+
+      c.req.signal.addEventListener('abort', close);
+      try {
+        await poll(true);
+      } catch (e) {
+        console.error('[live]', e);
+      }
+      timer = setInterval(() => {
+        if (Date.now() - started > 3 * 3600_000) return close(); // stop after 3 hours
+        poll(false).catch((e) => console.error('[live]', e));
+      }, 2000);
+    },
+    cancel() {
+      closed = true;
+      clearInterval(timer);
+    },
+  });
+  return new Response(stream, {
+    headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive' },
+  });
+}
+
+async function chat(c: Ctx, id: string) {
+  const { text } = (await c.req.json()) as { text?: string };
+  const clean = (text ?? '').trim().slice(0, 2000);
+  if (!clean) return fail('Message is empty.');
+  if (!UUID.test(id)) return fail('Meeting not found', 404);
+  const { error } = await c.db.from('chat_messages').insert({ meeting_id: id, user_id: c.user.id, sender_name: c.name, text: clean });
+  if (error) return fail(error.code === '42501' ? 'Join the meeting before chatting.' : error.message, 403);
+  return ok({ ok: true });
+}
+
+/** Host only: ends the call, saves the notes and emails them to everyone on the list. */
+async function endMeeting(c: Ctx, id: string) {
+  const m = await getMeeting(c, id);
+  if (!m) return fail('Meeting not found', 404);
+  if (m.host_id !== c.user.id) return fail('Only the host can end this meeting.', 403);
+  if (m.status === 'past') return ok({ ok: true });
+  const endedAt = new Date().toISOString();
+
+  const [itemsRes, trRes, chatRes, peopleRes] = await Promise.all([
+    c.db.from('live_items').select('kind,text').eq('meeting_id', id).order('id'),
+    c.db.from('transcript_lines').select('speaker,text').eq('meeting_id', id).order('id').limit(5000),
+    c.db.from('chat_messages').select('sender_name,text').eq('meeting_id', id).order('id').limit(2000),
+    c.db.from('meeting_participants').select('name,email,attended').eq('meeting_id', id),
+  ]);
+  const items = (check(itemsRes) as { kind: string; text: string }[]) ?? [];
+  const transcript = ((check(trRes) as { speaker: string; text: string }[]) ?? []).map((l) => `${l.speaker}: ${l.text}`);
+  const chatLines = ((check(chatRes) as { sender_name: string; text: string }[]) ?? []).map((l) => `${l.sender_name}: ${l.text}`);
+  const people = (check(peopleRes) as { name: string; email: string; attended: boolean }[]) ?? [];
+  let keyPoints = items.filter((i) => i.kind === 'keypoint').map((i) => i.text);
+  const actions = items.filter((i) => i.kind === 'action').map((i) => i.text);
+
+  // The AI writes the notes from everything said in the meeting
+  const wantNotes = m.automation?.notes !== false;
+  const hasContent = transcript.length + chatLines.length + items.length > 0;
+  const meetingDate = new Date(m.starts_at).toISOString().slice(0, 10);
+  const ai =
+    wantNotes && hasContent
+      ? await aiSummarizeMeeting({
+          title: m.title,
+          date: meetingDate,
+          host: c.name,
+          participants: people.map((p) => ({ name: p.name, email: p.email })),
+          transcript,
+          chat: chatLines,
+          notes: items.map((i) => `${i.kind === 'action' ? 'Action' : 'Key point'}: ${i.text}`),
+        })
+      : null;
+
+  if (ai) {
+    keyPoints = ai.keyPoints.length ? ai.keyPoints : keyPoints;
+    const byEmail = new Map(people.map((p) => [p.email.toLowerCase(), p]));
+    const taskRows = ai.tasks.slice(0, 100).map((t) => {
+      const owner = t.ownerEmail ? byEmail.get(t.ownerEmail.toLowerCase()) : undefined;
+      const due = t.due && /^\d{4}-\d{2}-\d{2}$/.test(t.due) ? `${t.due}T17:00:00+05:30` : null;
+      return {
+        meeting_id: id,
+        title: t.title.slice(0, 300),
+        owner_email: owner?.email ?? c.email, // unclear owner: the host follows up
+        owner_name: owner?.name ?? 'Unassigned (host)',
+        due_at: due,
+        created_by_ai: true,
+      };
+    });
+    if (taskRows.length) {
+      const { error } = await c.db.from('tasks').insert(taskRows);
+      if (error) console.error('[end] tasks:', error.message);
+    }
+    const when = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+    const decisionRows = ai.decisions.slice(0, 50).map((d) => ({
+      meeting_id: id,
+      question: d.question.slice(0, 300),
+      decision: d.decision,
+      why: d.why,
+      alternatives: d.alternatives,
+      history: [{ date: when, kind: 'Meeting', text: `Decided in ${m.title}` }],
+    }));
+    if (decisionRows.length) {
+      const { error } = await c.db.from('decisions').insert(decisionRows);
+      if (error) console.error('[end] decisions:', error.message);
+    }
+  }
+
+  const subject = ai?.followUp.subject || `Notes from ${m.title}`;
+  const body = ai?.followUp.body || [
+    'Hi {{name}},',
+    '',
+    `Here are the notes from "${m.title}".`,
+    keyPoints.length ? `\nKey points:\n${keyPoints.map((k) => `- ${k}`).join('\n')}` : '',
+    actions.length ? `\nAction items:\n${actions.map((k) => `- ${k}`).join('\n')}` : '',
+    '',
+    'Sent with ContextOS',
+  ]
+    .filter((l) => l !== '')
+    .join('\n');
+
+  check(
+    await c.db.from('meeting_notes').upsert({
+      meeting_id: id,
+      conclusion: ai?.conclusion ?? '',
+      key_points: keyPoints,
+      ai_generated: !!ai,
+      follow_up_subject: subject,
+      follow_up_body: body,
+      status: 'draft',
+    }),
+  );
+
+  // Mark it ended only now, so everyone's live page moves to a recap that is already written
+  check(await c.db.from('meetings').update({ status: 'past', ended_at: endedAt }).eq('id', id));
+
+  // Email the notes (only if there is something to send and the host left it switched on)
+  const wantEmail = m.automation?.emailNotes !== false;
+  if (wantEmail && isEmailConfigured && (ai || keyPoints.length || actions.length)) {
+    const results = await sendEmails(
+      people.map((p) => ({ to: p.email, subject, text: fillTemplate(body, { name: p.name.split(' ')[0] || 'there' }) })),
+    );
+    await logEmails('recap', id, c.user.id, subject, results);
+    if (results.some((r) => r.ok)) {
+      await c.db.from('meeting_notes').update({ status: 'sent', sent_at: new Date().toISOString() }).eq('meeting_id', id);
+    }
+  }
+  return ok({ ok: true });
+}
+
+async function recap(c: Ctx, id: string) {
+  const m = await getMeeting(c, id);
+  if (!m) return fail('Meeting not found', 404);
+  const notes = check(await c.db.from('meeting_notes').select('*').eq('meeting_id', id).maybeSingle()) as NotesRow | null;
+  if (!notes) return fail('The notes for this meeting are not ready yet.', 404);
+
+  const [people, tasks, log] = await Promise.all([
+    c.db.from('meeting_participants').select('email,attended').eq('meeting_id', id),
+    c.db.from('tasks').select('*').eq('meeting_id', id).order('due_at'),
+    c.db.from('email_log').select('to_email').eq('ref_id', id).eq('kind', 'recap').eq('status', 'sent'),
+  ]);
+  const list = (check(people) as { email: string; attended: boolean }[]) ?? [];
+  const sentTo = new Set(((log.data ?? []) as { to_email: string }[]).map((r) => r.to_email));
+  const attended = list.filter((p) => p.attended);
+  const end = m.ended_at ? new Date(m.ended_at).getTime() : Date.now();
+
+  const data: Recap = {
+    meeting: toMeeting(m, true),
+    durationMin: Math.max(1, Math.round((end - new Date(m.starts_at).getTime()) / 60_000)),
+    attended: attended.length,
+    conclusion:
+      notes.conclusion ||
+      (notes.key_points.length
+        ? isAIConfigured
+          ? 'Key points below.'
+          : 'Summary below. A written conclusion will appear here once the AI is connected.'
+        : 'No notes were captured in this meeting.'),
+    keyPoints: notes.key_points ?? [],
+    actions: ((check(tasks) as TaskRow[]) ?? []).map((t) => toTask(t, c.email, m.title)),
+    followUp: { subject: notes.follow_up_subject ?? `Notes from ${m.title}`, body: notes.follow_up_body ?? '' },
+    autoSent: {
+      attendees: attended.filter((p) => sentTo.has(p.email)).length,
+      missed: list.filter((p) => !p.attended && sentTo.has(p.email)).length,
+    },
+  };
+  return ok(data);
+}
+
+// ---------- tasks ----------
+async function listTasks(c: Ctx) {
+  const rows = check(await c.db.from('tasks').select('*, meetings(title)').order('due_at', { ascending: true, nullsFirst: false })) as TaskRow[];
+  return ok(rows.map((t) => toTask(t, c.email)));
+}
+
+async function setTaskDone(c: Ctx, id: string) {
+  if (!UUID.test(id)) return fail('Task not found', 404);
+  const { done } = (await c.req.json()) as { done?: boolean };
+  const row = check(
+    await c.db.from('tasks').update({ done: Boolean(done) }).eq('id', id).select('*, meetings(title)').maybeSingle(),
+  ) as TaskRow | null;
+  return row ? ok(toTask(row, c.email)) : fail("Task not found, or you can't change it.", 404);
+}
+
+// ---------- broadcast ----------
+const SAMPLE: Recipient[] = [
+  { name: 'Aarav Sharma', email: 'aarav.sharma@example.edu' },
+  { name: 'Diya Mehta', email: 'diya.mehta@example.edu' },
+  { name: 'Kabir Singh', email: 'kabir.singh@example.edu' },
+];
+
+async function parse(c: Ctx) {
+  const file = (await c.req.formData()).get('file');
+  if (!(file instanceof File)) return fail('No file received');
+  if (file.size > 5 * 1024 * 1024) return fail('The file is larger than 5 MB.');
+  try {
+    return ok(await parseRecipients(file));
+  } catch (e) {
+    return fail((e as Error).message);
+  }
+}
+
+/** The AI writes the email (keeping {{name}} so every copy is personal); plain template without it. */
+async function draft(c: Ctx) {
+  const { instruction, recipients } = (await c.req.json()) as { instruction?: string; recipients?: Recipient[] };
+  const text = (instruction ?? '').trim();
+  if (!text) return fail('Tell the AI what the email should say.');
+  if (text.length > 4000) return fail('Keep the instruction under 4,000 characters.');
+
+  const columns = Object.keys(recipients?.[0]?.extra ?? {}).map((k) => k.toLowerCase());
+  const ai = await aiDraftEmail(text, columns, c.name);
+  if (ai?.subject && ai.body) return ok({ subject: ai.subject.slice(0, 200), body: ai.body } satisfies EmailDraft);
+
+  const data: EmailDraft = {
+    subject: text.split(/[.!?\n]/)[0].slice(0, 80) || 'Message from ContextOS',
+    body: `Hi {{name}},\n\n${text}\n\nThank you,\n${c.name}`,
+  };
+  return ok(data);
+}
+
+async function sendBroadcast(c: Ctx) {
+  const { draft, recipients } = (await c.req.json()) as { draft?: EmailDraft; recipients?: Recipient[] };
+  if (!draft?.subject?.trim() || !draft.body?.trim()) return fail('The email needs a subject and a message.');
+  const list = (recipients ?? []).filter((r) => /\S+@\S+\.\S+/.test(r.email ?? ''));
+  if (!list.length) return fail('There is nobody to send to.');
+  if (list.length > 2000) return fail('Send to at most 2,000 people at a time.');
+  if (!isEmailConfigured) return fail('Email is not set up yet. Add EMAIL_USER and EMAIL_PASS to .env.local.', 503);
+
+  const bc = check(
+    await c.db
+      .from('broadcasts')
+      .insert({ title: draft.subject.slice(0, 200), subject: draft.subject, body: draft.body, audience: `${list.length} recipients`, recipients_count: 0, status: 'draft', created_by: c.user.id })
+      .select('id')
+      .single(),
+  ) as { id: string };
+
+  const results = await sendEmails(
+    list.map((r) => {
+      const vars: Record<string, string> = { name: (r.name || nameFromEmail(r.email)).split(' ')[0] };
+      for (const [k, v] of Object.entries(r.extra ?? {})) vars[k.toLowerCase()] = v;
+      return { to: r.email.trim(), subject: fillTemplate(draft.subject, vars), text: fillTemplate(draft.body, vars) };
+    }),
+  );
+  await logEmails('broadcast', bc.id, c.user.id, draft.subject, results);
+  const sent = results.filter((r) => r.ok).length;
+  await c.db
+    .from('broadcasts')
+    .update({ recipients_count: sent, status: sent ? 'sent' : 'draft', sent_at: new Date().toISOString() })
+    .eq('id', bc.id);
+
+  const data: SendResult = { sent, failed: results.length - sent };
+  return ok(data);
+}
+
+// ---------- knowledge ----------
+async function suggestions(c: Ctx) {
+  const rows = check(await c.db.from('decisions').select('question,decision').order('decided_at', { ascending: false }).limit(4)) as Pick<DecisionRow, 'question' | 'decision'>[];
+  return ok(rows.map((r) => r.question || `Why: ${r.decision}`));
+}
+
+async function recentDecisions(c: Ctx) {
+  const rows = check(
+    await c.db.from('decisions').select('id,question,decision,meetings(title)').order('decided_at', { ascending: false }).limit(5),
+  ) as unknown as Pick<DecisionRow, 'id' | 'question' | 'decision' | 'meetings'>[];
+  const data: RecentDecision[] = rows.map((r) => ({
+    id: r.id,
+    question: r.question || `Why: ${r.decision}`,
+    decision: r.decision,
+    meeting: r.meetings?.title ?? 'Meeting',
+  }));
+  return ok(data);
+}
+
+/** Keyword match over saved decisions. The AI (step 5) will replace this with real search. */
+async function ask(c: Ctx) {
+  const { question } = (await c.req.json()) as { question?: string };
+  const words = (question ?? '').toLowerCase().split(/\W+/).filter((w) => w.length > 3 && w !== 'why:');
+  if (!words.length) return ok(null);
+  const rows = check(await c.db.from('decisions').select('*, meetings(title)').order('decided_at', { ascending: false }).limit(500)) as DecisionRow[];
+
+  let best: DecisionRow | null = null;
+
+  // The AI understands the question even when the words differ; keyword match is the fallback
+  const picked = await aiPickDecision(
+    question!.slice(0, 1000),
+    rows.map((r) => ({ id: r.id, text: `${r.question ?? ''} ${r.decision} — ${r.why}`.slice(0, 400) })),
+  );
+  if (picked !== undefined) {
+    best = rows.find((r) => r.id === picked) ?? null;
+    if (!best) return ok(null);
+  }
+
+  let score = 0;
+  for (const r of best ? [] : rows) {
+    const hay = `${r.question ?? ''} ${r.decision} ${r.why}`.toLowerCase();
+    const s = words.filter((w) => hay.includes(w)).length;
+    if (s > score) {
+      score = s;
+      best = r;
+    }
+  }
+  if (!best) return ok(null);
+  const history = best.history?.length
+    ? best.history
+    : [{ date: new Date(best.decided_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }), kind: 'Meeting' as const, text: `Decided in ${best.meetings?.title ?? 'a meeting'}` }];
+  const answer: KnowledgeAnswer = { decision: best.decision, why: best.why, alternatives: best.alternatives, history };
+  return ok(answer);
+}
+
+// ---------- profile ----------
+async function getProfile(c: Ctx) {
+  const row = check(
+    await c.db.from('profiles').select('email,full_name,role,initials').eq('id', c.user.id).single(),
+  ) as { email: string; full_name: string; role: string; initials: string };
+  const data: Profile = {
+    email: row.email,
+    fullName: row.full_name,
+    role: row.role,
+    initials: row.initials,
+  };
+  return ok(data);
+}
+
+async function updateProfile(c: Ctx) {
+  const { fullName, role } = (await c.req.json()) as { fullName?: string; role?: string };
+  const cleanName = (fullName ?? '').trim().slice(0, 120);
+  const cleanRole = (role ?? '').trim().slice(0, 120);
+  if (!cleanName) return fail('Name cannot be empty.');
+
+  const row = check(
+    await c.db
+      .from('profiles')
+      .update({
+        full_name: cleanName,
+        initials: initialsOf(cleanName),
+        role: cleanRole || 'member',
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', c.user.id)
+      .select('email,full_name,role,initials')
+      .single(),
+  ) as { email: string; full_name: string; role: string; initials: string };
+
+  const data: Profile = {
+    email: row.email,
+    fullName: row.full_name,
+    role: row.role,
+    initials: row.initials,
+  };
+  return ok(data);
+}

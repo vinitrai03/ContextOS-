@@ -1,0 +1,168 @@
+'use client';
+import { useState } from 'react';
+import { api } from '@/lib/api';
+import type { EmailDraft, Recipient } from '@/lib/types';
+
+export default function BroadcastPage() {
+  const [recipients, setRecipients] = useState<Recipient[]>([]);
+  const [fileName, setFileName] = useState('');
+  const [instruction, setInstruction] = useState(
+    'Tell all students about the Infosys placement drive on 12 November in the main auditorium. Ask them to confirm by Friday and send resumes to the placement cell by Thursday.'
+  );
+  const [draft, setDraft] = useState<EmailDraft | null>(null);
+  const [state, setState] = useState<'idle' | 'drafting' | 'sending' | 'sent'>('idle');
+  const [error, setError] = useState('');
+  const [sentCount, setSentCount] = useState(0);
+
+  const run = async <T,>(fn: () => Promise<T>) => {
+    setError('');
+    try {
+      return await fn();
+    } catch (e) {
+      setError((e as Error).message);
+      setState('idle');
+      return null;
+    }
+  };
+
+  const load = async (name: string, get: () => Promise<Recipient[]>) => {
+    const rows = await run(get);
+    if (!rows) return;
+    setRecipients(rows);
+    setFileName(name);
+    setDraft(null);
+    setState('idle');
+  };
+
+  const writeEmails = async () => {
+    setState('drafting');
+    const d = await run(() => api.draftEmail(instruction, recipients));
+    if (d) {
+      setDraft(d);
+      setState('idle');
+    }
+  };
+
+  const send = async () => {
+    if (!draft) return;
+    setState('sending');
+    const res = await run(() => api.sendBroadcast(draft, recipients));
+    if (res) {
+      setSentCount(res.sent);
+      setState('sent');
+    }
+  };
+
+  const preview = draft
+    ? `Subject: ${draft.subject}\n\n${draft.body.replace(/\{\{name\}\}/g, recipients[0]?.name.split(' ')[0] ?? '')}`
+    : '';
+
+  return (
+    <div className='page'>
+      <div className='lb' style={{ marginBottom: 16 }}>Broadcast</div>
+      <h1>
+        One list.
+        <br />
+        <em>One instruction.</em>
+      </h1>
+      <p className='lede'>
+        Upload your Excel list, tell the AI what to say, and it writes a personal email for every student and sends
+        them.
+      </p>
+      {error && <p className='err'>{error}</p>}
+
+      <div className='steps'>
+        <div className='card step'>
+          <div className='n'>1</div>
+          <h2>Upload the list</h2>
+          <label className='drop'>
+            <input
+              type='file'
+              accept='.xlsx,.csv'
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) load(f.name, () => api.parseRecipients(f));
+              }}
+            />
+            <span>{fileName || 'Drop an Excel or CSV file here, or click to choose'}</span>
+          </label>
+          <p style={{ textAlign: 'center', margin: '12px 0 0' }}>
+            <button className='btn o s' type='button' onClick={() => load('sample-students.xlsx', api.sampleRecipients)}>
+              Use sample list
+            </button>
+          </p>
+          {recipients.length > 0 && (
+            <>
+              <table>
+                <thead>
+                  <tr><th>Name</th><th>Email</th></tr>
+                </thead>
+                <tbody>
+                  {recipients.slice(0, 8).map((r) => (
+                    <tr key={r.email}><td>{r.name}</td><td>{r.email}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className='lb' style={{ margin: '12px 0 0' }}>{recipients.length} students found</p>
+            </>
+          )}
+        </div>
+
+        <div className='card step'>
+          <div className='n'>2</div>
+          <h2>Tell the AI</h2>
+          <textarea value={instruction} onChange={(e) => setInstruction(e.target.value)} aria-label='Instruction for the AI' />
+          <p style={{ margin: '12px 0 0' }}>
+            <button className='btn' type='button' onClick={writeEmails} disabled={!recipients.length || !instruction.trim() || state === 'drafting' || state === 'sending'}>
+              {state === 'drafting' ? 'Writing…' : 'Write the emails'}
+            </button>
+          </p>
+        </div>
+
+        <div className='card step'>
+          <div className='n'>3</div>
+          <h2>Check and send</h2>
+          {draft ? (
+            <>
+              <label className='lb' htmlFor='bc-subj'>Subject</label>
+              <input
+                id='bc-subj'
+                className='in'
+                value={draft.subject}
+                onChange={(e) => setDraft({ ...draft, subject: e.target.value })}
+                disabled={state === 'sending' || state === 'sent'}
+                style={{ margin: '6px 0 12px' }}
+              />
+              <label className='lb' htmlFor='bc-body'>Message (keep {'{{name}}'})</label>
+              <textarea
+                id='bc-body'
+                value={draft.body}
+                onChange={(e) => setDraft({ ...draft, body: e.target.value })}
+                disabled={state === 'sending' || state === 'sent'}
+                style={{ marginTop: 6 }}
+              />
+              {recipients[0] && (
+                <details style={{ marginTop: 10 }}>
+                  <summary className='lb' style={{ cursor: 'pointer' }}>
+                    Preview for {recipients[0].name}
+                  </summary>
+                  <div className='mail' style={{ marginTop: 8 }}>{preview}</div>
+                </details>
+              )}
+              <p className='lb' style={{ margin: '12px 0 0' }}>Each student gets their own name in the email.</p>
+            </>
+          ) : (
+            <div className='mail'><span className='empty'>The email preview will appear here.</span></div>
+          )}
+          <div className='bar'><i style={{ width: state === 'sent' ? '100%' : state === 'sending' ? '60%' : '0%' }} /></div>
+          <p style={{ margin: 0 }}>
+            <button className='btn' type='button' onClick={send} disabled={!draft || state === 'sending' || state === 'sent'}>
+              {state === 'sending' ? 'Sending…' : 'Send to everyone'}
+            </button>
+          </p>
+          {state === 'sent' && <p style={{ margin: '12px 0 0' }}><b>All {sentCount} emails sent.</b></p>}
+        </div>
+      </div>
+    </div>
+  );
+}

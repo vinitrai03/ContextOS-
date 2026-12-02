@@ -1,0 +1,84 @@
+import type {
+  CreateMeetingInput,
+  CreateMeetingResult,
+  Dashboard,
+  EmailDraft,
+  KnowledgeAnswer,
+  Meeting,
+  MeetingDetail,
+  Profile,
+  RecentDecision,
+  Recap,
+  Recipient,
+  SendResult,
+  Task,
+} from './types';
+
+/**
+ * Every call the frontend makes to the backend lives here.
+ * To connect a real backend, either replace the handlers in app/api/[...path]/route.ts
+ * or change BASE to your server's URL. The screens never need to change.
+ */
+const BASE = '/api';
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, init);
+  if (!res.ok) {
+    let message = `${init?.method ?? 'GET'} ${path} failed (${res.status})`;
+    try {
+      const body = await res.json();
+      if (body?.error) message = body.error;
+    } catch {}
+    throw new Error(message);
+  }
+  return res.json() as Promise<T>;
+}
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+export const api = {
+  // Home
+  dashboard: () => req<Dashboard>('/dashboard'),
+
+  // Meetings
+  meetings: () => req<Meeting[]>('/meetings'),
+  meeting: (id: string) => req<MeetingDetail>(`/meetings/${id}`),
+  joinByCode: (code: string) => req<{ id: string }>('/meetings/join', json('POST', { code })),
+  createMeeting: (input: CreateMeetingInput) =>
+    req<CreateMeetingResult>('/meetings', json('POST', input)),
+  endMeeting: (id: string) => req<{ ok: true }>(`/meetings/${id}/end`, json('POST', {})),
+  sendChat: (id: string, text: string) =>
+    req<{ ok: true }>(`/meetings/${id}/chat`, json('POST', { text })),
+  recap: (id: string) => req<Recap>(`/meetings/${id}/recap`),
+  /** Server-Sent Events stream: transcript, key points, action items, chat. */
+  liveUrl: (id: string) => `${BASE}/meetings/${id}/live`,
+
+  // Tasks
+  tasks: () => req<Task[]>('/tasks'),
+  setTaskDone: (id: string, done: boolean) => req<Task>(`/tasks/${id}`, json('PATCH', { done })),
+
+  // Broadcast
+  sampleRecipients: () => req<Recipient[]>('/broadcast/sample'),
+  parseRecipients: (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return req<Recipient[]>('/broadcast/parse', { method: 'POST', body: form });
+  },
+  draftEmail: (instruction: string, recipients: Recipient[]) =>
+    req<EmailDraft>('/broadcast/draft', json('POST', { instruction, recipients })),
+  sendBroadcast: (draft: EmailDraft, recipients: Recipient[]) =>
+    req<SendResult>('/broadcast/send', json('POST', { draft, recipients })),
+
+  // Knowledge
+  suggestions: () => req<string[]>('/knowledge/suggestions'),
+  recentDecisions: () => req<RecentDecision[]>('/knowledge/recent'),
+  ask: (question: string) => req<KnowledgeAnswer | null>('/knowledge/ask', json('POST', { question })),
+
+  // Profile
+  profile: () => req<Profile>('/profile'),
+  updateProfile: (input: { fullName: string; role: string }) => req<Profile>('/profile', json('PATCH', input)),
+};
