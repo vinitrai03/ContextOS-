@@ -67,8 +67,36 @@ export default function SettingsPage() {
     try {
       const url = await cropAvatar(file);
       setAvatarUrl(url);
+      if (fullName.trim()) {
+        setBusy(true);
+        const updated = await api.updateProfile({ fullName, role, avatarUrl: url });
+        setData(updated);
+        setSaved(true);
+        window.dispatchEvent(new CustomEvent('contextos:profile-updated', { detail: updated }));
+      }
     } catch (err) {
       setError((err as Error).message);
+    } finally {
+      setBusy(false);
+      e.target.value = '';
+    }
+  };
+
+  const removePhoto = async () => {
+    setError('');
+    setSaved(false);
+    setAvatarUrl(null);
+    if (!fullName.trim()) return;
+    setBusy(true);
+    try {
+      const updated = await api.updateProfile({ fullName, role, avatarUrl: null });
+      setData(updated);
+      setSaved(true);
+      window.dispatchEvent(new CustomEvent('contextos:profile-updated', { detail: updated }));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -146,16 +174,39 @@ export default function SettingsPage() {
 
   return (
     <div className='page'>
-      <div className='lb' style={{ marginBottom: 16 }}>Account</div>
-      <h1>
-        Your
-        <br />
-        <em>profile.</em>
-      </h1>
-      <p className='lede'>
-        Manage your photo, name, role, and account security. Your role helps the AI include you when someone invites a
-        group like &ldquo;all CSE third year&rdquo;.
-      </p>
+      <div className='pf-hero'>
+        <div>
+          <div className='lb' style={{ marginBottom: 16 }}>Account</div>
+          <h1>
+            Your
+            <br />
+            <em>profile.</em>
+          </h1>
+          <p className='lede' style={{ marginBottom: 0 }}>
+            Manage your photo, name, role, and account security. Your role helps the AI include you when someone invites a
+            group like &ldquo;all CSE third year&rdquo;.
+          </p>
+        </div>
+
+        <div className='pf-av-wrap'>
+          {avatarUrl ? (
+            <img src={avatarUrl} alt={fullName || 'Profile photo'} />
+          ) : (
+            <span className='pf-av-init'>{initials}</span>
+          )}
+          <div className='pf-av-ov'>
+            <label className='pf-av-btn'>
+              {avatarUrl ? 'Change photo' : 'Upload photo'}
+              <input type='file' accept='image/*' onChange={handlePhoto} style={{ display: 'none' }} />
+            </label>
+            {avatarUrl && (
+              <button className='pf-av-btn ghost' type='button' onClick={removePhoto} disabled={busy}>
+                Remove
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
 
       {loadError && <p className='err'>{loadError}</p>}
 
@@ -178,48 +229,7 @@ export default function SettingsPage() {
 
       <div className='g2'>
         <form className='card' onSubmit={submit}>
-          <h2>Profile &amp; photo</h2>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 22, flexWrap: 'wrap' }}>
-            {avatarUrl ? (
-              <img
-                src={avatarUrl}
-                alt={fullName || 'Profile photo'}
-                style={{ width: 68, height: 68, borderRadius: '50%', objectFit: 'cover', border: '1px solid var(--line)' }}
-              />
-            ) : (
-              <div
-                style={{
-                  width: 68,
-                  height: 68,
-                  borderRadius: '50%',
-                  background: 'var(--fg)',
-                  color: 'var(--bg)',
-                  display: 'grid',
-                  placeItems: 'center',
-                  fontSize: 22,
-                  fontWeight: 700,
-                }}
-              >
-                {initials}
-              </div>
-            )}
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <label className='btn o s' style={{ cursor: 'pointer' }}>
-                Upload photo
-                <input type='file' accept='image/*' onChange={handlePhoto} style={{ display: 'none' }} />
-              </label>
-              {avatarUrl && (
-                <button
-                  className='tg'
-                  type='button'
-                  onClick={() => { setAvatarUrl(null); setSaved(false); }}
-                >
-                  Remove
-                </button>
-              )}
-            </div>
-          </div>
+          <h2>Details</h2>
 
           <label className='lb' htmlFor='pf-name'>Full name</label>
           <input

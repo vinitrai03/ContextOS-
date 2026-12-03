@@ -117,6 +117,14 @@
 .ax .url{display:flex;gap:10px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:14px;padding:10px 12px 10px 16px;margin-top:10px;font-weight:500}
 .ax .tlr{display:grid;grid-template-columns:80px 1fr;gap:14px;padding:12px 0;border-top:1px solid var(--line)}
 .ax .tlr .tag{margin-left:8px}
+.ax .pf-hero{display:flex;align-items:flex-end;justify-content:space-between;gap:28px;flex-wrap:wrap}
+.ax .pf-av-wrap{position:relative;width:152px;height:152px;border-radius:50%;overflow:hidden;border:1px solid var(--line);flex-shrink:0;background:var(--fg);color:var(--bg);display:grid;place-items:center}
+.ax .pf-av-wrap img{width:100%;height:100%;object-fit:cover;display:block}
+.ax .pf-av-init{font-size:44px;font-weight:700;letter-spacing:-.04em;user-select:none}
+.ax .pf-av-ov{position:absolute;inset:0;background:rgba(10,10,10,.72);color:#FAFAFA;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;opacity:0;transition:opacity .22s ease;padding:12px}
+.ax .pf-av-wrap:hover .pf-av-ov,.ax .pf-av-wrap:focus-within .pf-av-ov{opacity:1}
+.ax .pf-av-btn{background:#FAFAFA;color:#0A0A0A;border:0;border-radius:99px;padding:6px 14px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
+.ax .pf-av-btn.ghost{background:transparent;color:#FAFAFA;border:1px solid rgba(255,255,255,.45)}
 /* Not enough room for logo + 5 links + buttons on one line: put the links on their own row */
 @media (max-width:1100px){
 .ax header{flex-wrap:wrap;row-gap:10px}
