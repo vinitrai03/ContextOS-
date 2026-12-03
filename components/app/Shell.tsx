@@ -38,7 +38,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <span className='ai-banner-text'>
             <ShieldCheck size={14} aria-hidden='true' />
             {aiNotesActive
-              ? 'End-to-End Encrypted • Private Processing & Zero Data Retention Active'
+              ? 'Encrypted in Transit & At Rest • Row-Level Security Active'
               : 'Real-time meeting notes & automatic transcription paused'}
           </span>
           <button

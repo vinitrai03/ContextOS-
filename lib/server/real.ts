@@ -92,6 +92,20 @@ type Ctx = { req: NextRequest; db: SupabaseClient; user: User; email: string; na
 // ---------- helpers ----------
 const ok = (data: unknown) => NextResponse.json(data);
 const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
+
+const rateBuckets = new Map<string, number[]>();
+function isRateLimited(userId: string, action: string, max = 20, windowMs = 60_000): boolean {
+  const key = `${action}:${userId}`;
+  const now = Date.now();
+  const hits = (rateBuckets.get(key) ?? []).filter((t) => now - t < windowMs);
+  if (hits.length >= max) {
+    rateBuckets.set(key, hits);
+    return true;
+  }
+  hits.push(now);
+  rateBuckets.set(key, hits);
+  return false;
+}
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
@@ -294,6 +308,9 @@ async function listMeetings(c: Ctx) {
 }
 
 async function createMeeting(c: Ctx) {
+  if (isRateLimited(c.user.id, 'createMeeting', 15, 60_000)) {
+    return fail('Too many meetings created. Please wait a minute.', 429);
+  }
   const input = (await c.req.json()) as CreateMeetingInput;
   const title = (input.title ?? '').trim().slice(0, 200) || 'Untitled meeting';
   const later = input.when === 'later' && input.startsAt;
@@ -796,6 +813,9 @@ async function parse(c: Ctx) {
 
 /** The AI writes the email (keeping {{name}} so every copy is personal); plain template without it. */
 async function draft(c: Ctx) {
+  if (isRateLimited(c.user.id, 'draft', 20, 60_000)) {
+    return fail('Too many AI draft requests. Please wait a minute.', 429);
+  }
   const { instruction, recipients } = (await c.req.json()) as { instruction?: string; recipients?: Recipient[] };
   const text = (instruction ?? '').trim();
   if (!text) return fail('Tell the AI what the email should say.');
@@ -813,6 +833,9 @@ async function draft(c: Ctx) {
 }
 
 async function sendBroadcast(c: Ctx) {
+  if (isRateLimited(c.user.id, 'sendBroadcast', 5, 60_000)) {
+    return fail('Too many broadcast sends. Please wait a minute.', 429);
+  }
   const { draft, recipients } = (await c.req.json()) as { draft?: EmailDraft; recipients?: Recipient[] };
   if (!draft?.subject?.trim() || !draft.body?.trim()) return fail('The email needs a subject and a message.');
   const list = (recipients ?? []).filter((r) => /\S+@\S+\.\S+/.test(r.email ?? ''));
@@ -902,6 +925,9 @@ async function recentDecisions(c: Ctx) {
 
 /** Keyword match over saved decisions. The AI (step 5) will replace this with real search. */
 async function ask(c: Ctx) {
+  if (isRateLimited(c.user.id, 'ask', 30, 60_000)) {
+    return fail('Too many questions. Please wait a minute.', 429);
+  }
   const { question } = (await c.req.json()) as { question?: string };
   const words = (question ?? '').toLowerCase().split(/\W+/).filter((w) => w.length > 3 && w !== 'why:');
   if (!words.length) return ok(null);
