@@ -12,7 +12,7 @@ const CSS = `
 @media (prefers-color-scheme:dark){:root:not([data-theme='light']){--cx-bg:#0a0a0a;--cx-fg:#fafafa;--cx-mut:#8a8a8a;--cx-line:#262626}}
 :root[data-theme='dark']{--cx-bg:#0a0a0a;--cx-fg:#fafafa;--cx-mut:#8a8a8a;--cx-line:#262626}
 
-.cx-page{display:grid;grid-template-columns:1fr 1fr;min-height:100dvh;background:var(--cx-bg);color:var(--cx-fg);font-family:var(--font-inter-tight),system-ui,-apple-system,'Segoe UI',sans-serif;font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased}
+.cx-page{display:grid;grid-template-columns:1fr 1fr;min-height:100dvh;overflow-x:hidden;background:var(--cx-bg);color:var(--cx-fg);font-family:var(--font-inter-tight),system-ui,-apple-system,'Segoe UI',sans-serif;font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased}
 .cx-page *,.cx-page *::before,.cx-page *::after{box-sizing:border-box}
 .cx-page button,.cx-page input{font:inherit;color:inherit}
 .cx-page :focus-visible{outline:2px solid var(--cx-fg);outline-offset:3px}
@@ -44,7 +44,7 @@ const CSS = `
 .cx-stats b{display:block;font-size:32px;font-weight:700;letter-spacing:-.04em;line-height:1.1}
 
 /* right */
-.cx-right{position:relative;display:flex;flex-direction:column;min-height:100dvh;padding:28px 44px;border-left:1px solid var(--cx-line)}
+.cx-right{position:relative;display:flex;flex-direction:column;min-width:0;min-height:100dvh;padding:28px 44px;border-left:1px solid var(--cx-line)}
 .cx-rtop{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .cx-mbrand{display:none;font-weight:800;text-transform:uppercase}
 .cx-actions{display:flex;align-items:center;gap:10px;margin-left:auto}
@@ -75,7 +75,7 @@ const CSS = `
 .cx-eye{position:absolute;right:0;bottom:6px;padding:4px;border:0;background:none;cursor:pointer;color:var(--cx-mut)}
 .cx-eye:hover{color:var(--cx-fg)}
 .cx-err{min-height:18px;margin:4px 0 0;font-size:11px;color:#e5484d}
-.cx-notice{margin:-14px 0 22px;padding:12px 14px;border:1px solid var(--cx-line);border-radius:12px;font-size:13px;line-height:1.45;color:var(--cx-fg)}
+.cx-notice{margin:-14px 0 22px;padding:12px 14px;border:1px solid var(--cx-line);border-radius:12px;font-size:13px;line-height:1.45;color:var(--cx-fg);overflow-wrap:anywhere}
 .cx-notice.cx-notice-err{border-color:#e5484d66;color:#e5484d}
 .cx-row{display:flex;justify-content:flex-end;margin:4px 0 22px}
 .cx-row button{padding:0;border:0;background:none;cursor:pointer;font-size:13px;color:var(--cx-mut);text-decoration:underline;text-underline-offset:3px}

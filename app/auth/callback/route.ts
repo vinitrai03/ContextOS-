@@ -16,7 +16,10 @@ export async function GET(req: NextRequest) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) return NextResponse.redirect(new URL(next, req.nextUrl.origin));
     const url = new URL('/login?error=signin', req.nextUrl.origin);
-    url.searchParams.set('message', error.message);
+    const msg = /code verifier/i.test(error.message)
+      ? 'Open this link in the same browser where you requested it, or request a new reset link.'
+      : error.message;
+    url.searchParams.set('message', msg);
     return NextResponse.redirect(url);
   }
 
