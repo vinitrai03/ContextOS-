@@ -50,32 +50,6 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <Link className='btn s' href='/meetings/new' style={{ fontSize: 12 }}>
           + New meeting
         </Link>
-        <Link className='tg' href='/settings' style={{ display: 'inline-flex', alignItems: 'center', gap: 7, textDecoration: 'none' }}>
-          {profile?.avatarUrl ? (
-            <img
-              src={profile.avatarUrl}
-              alt=''
-              style={{ width: 18, height: 18, borderRadius: '50%', objectFit: 'cover' }}
-            />
-          ) : profile?.initials ? (
-            <span
-              style={{
-                width: 18,
-                height: 18,
-                borderRadius: '50%',
-                background: 'var(--fg)',
-                color: 'var(--bg)',
-                display: 'inline-grid',
-                placeItems: 'center',
-                fontSize: 9,
-                fontWeight: 700,
-              }}
-            >
-              {profile.initials}
-            </span>
-          ) : null}
-          Profile
-        </Link>
         <button
           className='tg icon'
           type='button'
@@ -96,6 +70,36 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         >
           Sign out
         </button>
+        <Link
+          href='/settings'
+          aria-label='Profile'
+          title={profile?.fullName || 'Profile'}
+          style={{
+            width: 34,
+            height: 34,
+            borderRadius: '50%',
+            border: '1px solid var(--line)',
+            background: profile?.avatarUrl ? 'transparent' : 'var(--fg)',
+            color: 'var(--bg)',
+            display: 'inline-grid',
+            placeItems: 'center',
+            overflow: 'hidden',
+            textDecoration: 'none',
+            fontSize: 12,
+            fontWeight: 700,
+            flexShrink: 0,
+          }}
+        >
+          {profile?.avatarUrl ? (
+            <img
+              src={profile.avatarUrl}
+              alt={profile.fullName || 'Profile'}
+              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+            />
+          ) : (
+            profile?.initials || 'U'
+          )}
+        </Link>
       </header>
       <main>{children}</main>
     </div>
