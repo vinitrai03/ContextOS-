@@ -34,6 +34,13 @@ function Login() {
         options: { emailRedirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(next)}` },
       });
       if (error) throw new Error(error.message);
+      if (data.user && data.user.identities?.length === 0) {
+        setNotice({
+          text: 'An account with this email already exists. Sign in below, or click "Forgot password?" to set a password.',
+          type: 'error',
+        });
+        return;
+      }
       if (!data.session) {
         setNotice({ text: 'Check your email and click the link to confirm your account.', type: 'info' });
         return;
@@ -43,9 +50,13 @@ function Login() {
 
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) {
-      throw new Error(
-        error.message === 'Invalid login credentials' ? 'Wrong email or password.' : error.message,
-      );
+      if (error.message === 'Invalid login credentials') {
+        throw new Error('Wrong email or password. (If you used Google before, click Continue with Google or Forgot password?.)');
+      }
+      if (/not confirmed/i.test(error.message)) {
+        throw new Error('Please confirm your email first (check your inbox or spam folder).');
+      }
+      throw new Error(error.message);
     }
     done();
   };
