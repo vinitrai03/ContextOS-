@@ -29,6 +29,7 @@ import { parseRecipients } from './mock';
 import { aiDraftEmail, aiPickDecision, aiResolveInvitees, aiSummarizeMeeting, isAIConfigured } from './ai';
 import type {
   BroadcastLog,
+  CreateDecisionInput,
   CreateMeetingInput,
   CreateMeetingResult,
   CreateTaskInput,
@@ -260,6 +261,7 @@ export async function handleReal(req: NextRequest, path: string[]) {
     if (a === 'broadcast' && b === 'draft') return draft(c);
     if (a === 'broadcast' && b === 'send') return sendBroadcast(c);
     if (a === 'knowledge' && b === 'ask') return ask(c);
+    if (a === 'knowledge' && !b) return createDecision(c);
   }
   if (method === 'PATCH' && a === 'meetings' && b && d === 'notes') return setAiNotes(c, b);
   if (method === 'PATCH' && a === 'tasks' && b) return setTaskDone(c, b);
@@ -402,6 +404,24 @@ async function createMeeting(c: Ctx) {
 
   const joinUrl = `${c.req.nextUrl.origin}/meetings/${meeting.id}/live`;
   const steps = [`Secure link created${meeting.require_sign_in ? ', sign-in required' : ''}`];
+
+  // Check if host has another active meeting within +-60 minutes
+  const minT = new Date(startsAt.getTime() - 3600_000).toISOString();
+  const maxT = new Date(startsAt.getTime() + 3600_000).toISOString();
+  const { data: conflicts } = await c.db
+    .from('meetings')
+    .select('title,starts_at')
+    .eq('host_id', c.user.id)
+    .neq('id', meeting.id)
+    .neq('status', 'past')
+    .gte('starts_at', minT)
+    .lte('starts_at', maxT)
+    .limit(1);
+  if (conflicts?.length) {
+    const cf = conflicts[0] as { title: string; starts_at: string };
+    const tStr = new Date(cf.starts_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    steps.push(`Heads up: overlaps with "${cf.title}" (${tStr})`);
+  }
   if (resolvedByAI) steps.push(`The AI worked out who "${groupText.slice(0, 60)}" means`);
   if (invitees.length) steps.push(`${invitees.length} ${invitees.length === 1 ? 'person' : 'people'} added to the invite list`);
   else if (inviteText)
@@ -884,9 +904,26 @@ async function listTasks(c: Ctx) {
 
 async function setTaskDone(c: Ctx, id: string) {
   if (!UUID.test(id)) return fail('Task not found', 404);
-  const { done } = (await c.req.json()) as { done?: boolean };
+  const body = (await c.req.json()) as { done?: boolean; title?: string; due?: string | null };
+  const updates: Record<string, unknown> = {};
+  if (typeof body.done === 'boolean') updates.done = body.done;
+  if (typeof body.title === 'string') {
+    const clean = body.title.trim().slice(0, 300);
+    if (!clean) return fail('Task title cannot be empty.');
+    updates.title = clean;
+  }
+  if (body.due !== undefined) {
+    if (!body.due) updates.due_at = null;
+    else {
+      const d = new Date(body.due);
+      if (Number.isNaN(d.getTime())) return fail('Invalid due date.');
+      updates.due_at = d.toISOString();
+    }
+  }
+  if (!Object.keys(updates).length) return fail('Nothing to update.');
+
   const row = check(
-    await c.db.from('tasks').update({ done: Boolean(done) }).eq('id', id).select('*, meetings(title)').maybeSingle(),
+    await c.db.from('tasks').update(updates).eq('id', id).select('*, meetings(title)').maybeSingle(),
   ) as TaskRow | null;
   return row ? ok(toTask(row, c.email)) : fail("Task not found, or you can't change it.", 404);
 }
@@ -1102,6 +1139,47 @@ async function ask(c: Ctx) {
     : [{ date: new Date(best.decided_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }), kind: 'Meeting' as const, text: `Decided in ${best.meetings?.title ?? 'a meeting'}` }];
   const answer: KnowledgeAnswer = { decision: best.decision, why: best.why, alternatives: best.alternatives, history };
   return ok(answer);
+}
+
+async function createDecision(c: Ctx) {
+  const input = (await c.req.json()) as CreateDecisionInput;
+  const decision = (input.decision ?? '').trim().slice(0, 1000);
+  const why = (input.why ?? '').trim().slice(0, 2000);
+  const alternatives = (input.alternatives ?? '').trim().slice(0, 1000);
+  const question = (input.question ?? '').trim().slice(0, 300) || `Why: ${decision.slice(0, 120)}`;
+  if (!decision || !why) return fail('Decision and reasoning are required.');
+  if (!UUID.test(input.meetingId ?? '')) return fail('Pick a valid meeting.');
+
+  const m = await getMeeting(c, input.meetingId);
+  if (!m) return fail('Meeting not found', 404);
+  const when = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+
+  const { data: row, error } = await c.db
+    .from('decisions')
+    .insert({
+      meeting_id: input.meetingId,
+      question,
+      decision,
+      why,
+      alternatives,
+      history: [{ date: when, kind: 'Meeting', text: `Recorded from ${m.title}` }],
+    })
+    .select('id,question,decision,meetings(title)')
+    .single();
+
+  if (error) {
+    return fail(
+      error.code === '42501' ? 'Only the meeting host can record decisions for that meeting.' : error.message,
+      error.code === '42501' ? 403 : 400,
+    );
+  }
+  const r = row as unknown as Pick<DecisionRow, 'id' | 'question' | 'decision' | 'meetings'>;
+  return ok({
+    id: r.id,
+    question: r.question || question,
+    decision: r.decision,
+    meeting: r.meetings?.title ?? m.title,
+  } satisfies RecentDecision);
 }
 
 // ---------- profile ----------

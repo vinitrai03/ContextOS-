@@ -116,6 +116,14 @@ export type CreateTaskInput = {
   due?: string;
 };
 
+export type CreateDecisionInput = {
+  meetingId: string;
+  question?: string;
+  decision: string;
+  why: string;
+  alternatives?: string;
+};
+
 export type LiveKitTokenResult =
   | { configured: false }
   | { configured: true; token: string; url: string; roomName: string };

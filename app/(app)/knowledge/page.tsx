@@ -5,13 +5,22 @@ import { useAsync } from '@/lib/useAsync';
 import type { KnowledgeAnswer } from '@/lib/types';
 
 export default function KnowledgePage() {
-  const { data: suggestions } = useAsync(api.suggestions);
-  const { data: recent } = useAsync(api.recentDecisions);
+  const { data: suggestions, setData: setSuggestions } = useAsync(api.suggestions);
+  const { data: recent, setData: setRecent } = useAsync(api.recentDecisions);
+  const { data: meetings } = useAsync(api.meetings);
   const [q, setQ] = useState('');
   const [answer, setAnswer] = useState<KnowledgeAnswer | null>(null);
   const [asked, setAsked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  const [showAdd, setShowAdd] = useState(false);
+  const [decision, setDecision] = useState('');
+  const [why, setWhy] = useState('');
+  const [alternatives, setAlternatives] = useState('');
+  const [question, setQuestion] = useState('');
+  const [meetingId, setMeetingId] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const ask = async (question: string) => {
     if (!question.trim()) return;
@@ -32,6 +41,37 @@ export default function KnowledgePage() {
     ask(q);
   };
 
+  const addDecision = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    const chosenMeeting = meetingId || meetings?.[0]?.id || '';
+    if (!decision.trim() || !why.trim() || !chosenMeeting) {
+      setError('Enter the decision, why it was made, and pick a meeting.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const created = await api.createDecision({
+        meetingId: chosenMeeting,
+        decision: decision.trim(),
+        why: why.trim(),
+        alternatives: alternatives.trim() || undefined,
+        question: question.trim() || undefined,
+      });
+      setRecent((r) => (r ? [created, ...r] : [created]));
+      setSuggestions((s) => (s ? [created.question, ...s.slice(0, 3)] : [created.question]));
+      setDecision('');
+      setWhy('');
+      setAlternatives('');
+      setQuestion('');
+      setShowAdd(false);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className='page'>
       <div className='lb' style={{ marginBottom: 16 }}>Organisational knowledge</div>
@@ -45,16 +85,60 @@ export default function KnowledgePage() {
         it, and the full history.
       </p>
 
-      <form className='jn' onSubmit={submit} style={{ maxWidth: 640 }}>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder='Ask anything, like “Why is the minimum CGPA 6.5?”' aria-label='Ask a question' style={{ flex: 1, minWidth: 0 }} />
-        <button className='btn' type='submit' disabled={busy}>{busy ? 'Asking…' : 'Ask'}</button>
-      </form>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', maxWidth: 760 }}>
+        <form className='jn' onSubmit={submit} style={{ flex: 1, minWidth: 260 }}>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder='Ask anything, like “Why is the minimum CGPA 6.5?”' aria-label='Ask a question' style={{ flex: 1, minWidth: 0 }} />
+          <button className='btn' type='submit' disabled={busy}>{busy ? 'Asking…' : 'Ask'}</button>
+        </form>
+        <button className='btn o s' type='button' onClick={() => setShowAdd((v) => !v)}>
+          {showAdd ? 'Cancel' : '+ Add decision'}
+        </button>
+      </div>
       <div className='chips' style={{ margin: '14px 0 26px' }}>
         {(suggestions ?? []).map((s) => (
           <button key={s} type='button' onClick={() => { setQ(s); ask(s); }}>{s}</button>
         ))}
       </div>
       {error && <p className='err'>{error}</p>}
+
+      {showAdd && (
+        <form className='card' onSubmit={addDecision} style={{ maxWidth: 760, marginBottom: 24 }}>
+          <h2>Record a decision</h2>
+          <div style={{ display: 'grid', gap: 12 }}>
+            <div>
+              <label className='lb' htmlFor='kd-dec'>What was decided?</label>
+              <input id='kd-dec' className='in' value={decision} onChange={(e) => setDecision(e.target.value)} placeholder='e.g. Minimum CGPA is 6.5 with no active backlogs' style={{ marginTop: 6 }} />
+            </div>
+            <div>
+              <label className='lb' htmlFor='kd-why'>Why?</label>
+              <textarea id='kd-why' value={why} onChange={(e) => setWhy(e.target.value)} placeholder='Explain the reasoning behind this decision' style={{ minHeight: 90, marginTop: 6 }} />
+            </div>
+            <div className='g2' style={{ gap: 12 }}>
+              <div>
+                <label className='lb' htmlFor='kd-alt'>Other options rejected (optional)</label>
+                <input id='kd-alt' className='in' value={alternatives} onChange={(e) => setAlternatives(e.target.value)} placeholder='e.g. 7.0 cutoff rejected' style={{ marginTop: 6 }} />
+              </div>
+              <div>
+                <label className='lb' htmlFor='kd-mtg'>Meeting</label>
+                <select id='kd-mtg' className='in' value={meetingId || meetings?.[0]?.id || ''} onChange={(e) => setMeetingId(e.target.value)} style={{ marginTop: 6 }}>
+                  {(meetings ?? []).map((m) => (
+                    <option key={m.id} value={m.id}>{m.title}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className='lb' htmlFor='kd-q'>Question it answers (optional)</label>
+              <input id='kd-q' className='in' value={question} onChange={(e) => setQuestion(e.target.value)} placeholder='e.g. Why is the minimum CGPA 6.5?' style={{ marginTop: 6 }} />
+            </div>
+            <div>
+              <button className='btn s' type='submit' disabled={saving || !(meetings?.length)}>
+                {saving ? 'Saving…' : 'Save decision'}
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
 
       <div style={{ maxWidth: 760 }}>
         {answer ? (

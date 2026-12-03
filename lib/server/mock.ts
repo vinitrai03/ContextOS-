@@ -351,6 +351,20 @@ export async function handleMock(req: NextRequest, path: string[]) {
         tasks.unshift(task);
         return ok(task);
       }
+      if (a === 'knowledge' && !b) {
+        const input = (await req.json()) as { meetingId?: string; question?: string; decision?: string; why?: string; alternatives?: string };
+        const meeting = meetings.find((m) => m.id === input.meetingId);
+        const decision = (input.decision ?? '').trim();
+        const question = (input.question ?? '').trim() || `Why: ${decision}`;
+        KB.unshift({
+          q: question,
+          decision,
+          why: (input.why ?? '').trim(),
+          alternatives: (input.alternatives ?? '').trim(),
+          history: [{ date: 'Today', kind: 'Meeting', text: `Recorded from ${meeting?.title ?? 'Meeting'}` }],
+        });
+        return ok({ id: `d${Date.now()}`, question, decision, meeting: meeting?.title ?? 'Meeting' });
+      }
       if (a === 'knowledge' && b === 'ask') {
         const { question } = (await req.json()) as { question: string };
         const words = question.toLowerCase().split(/\W+/).filter((w) => w.length > 3);
@@ -378,7 +392,10 @@ export async function handleMock(req: NextRequest, path: string[]) {
     if (method === 'PATCH' && a === 'tasks' && b) {
       const task = tasks.find((t) => t.id === b);
       if (!task) return fail('Task not found', 404);
-      task.done = Boolean(((await req.json()) as { done: boolean }).done);
+      const body = (await req.json()) as { done?: boolean; title?: string; due?: string | null };
+      if (typeof body.done === 'boolean') task.done = body.done;
+      if (typeof body.title === 'string' && body.title.trim()) task.title = body.title.trim();
+      if (body.due) task.due = new Date(body.due).toISOString();
       return ok(task);
     }
     if (method === 'PATCH' && a === 'profile') {

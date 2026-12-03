@@ -1,5 +1,6 @@
 import type {
   BroadcastLog,
+  CreateDecisionInput,
   CreateMeetingInput,
   CreateMeetingResult,
   CreateTaskInput,
@@ -71,6 +72,8 @@ export const api = {
   tasks: () => req<Task[]>('/tasks'),
   createTask: (input: CreateTaskInput) => req<Task>('/tasks', json('POST', input)),
   setTaskDone: (id: string, done: boolean) => req<Task>(`/tasks/${id}`, json('PATCH', { done })),
+  updateTask: (id: string, patch: { title?: string; due?: string | null }) =>
+    req<Task>(`/tasks/${id}`, json('PATCH', patch)),
   deleteTask: (id: string) => req<{ ok: true }>(`/tasks/${id}`, { method: 'DELETE' }),
 
   // Broadcast
@@ -90,6 +93,7 @@ export const api = {
   suggestions: () => req<string[]>('/knowledge/suggestions'),
   recentDecisions: () => req<RecentDecision[]>('/knowledge/recent'),
   ask: (question: string) => req<KnowledgeAnswer | null>('/knowledge/ask', json('POST', { question })),
+  createDecision: (input: CreateDecisionInput) => req<RecentDecision>('/knowledge', json('POST', input)),
 
   // Profile
   profile: () => req<Profile>('/profile'),
