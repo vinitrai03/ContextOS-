@@ -1,6 +1,8 @@
 import type {
+  BroadcastLog,
   CreateMeetingInput,
   CreateMeetingResult,
+  CreateTaskInput,
   Dashboard,
   EmailDraft,
   KnowledgeAnswer,
@@ -59,10 +61,13 @@ export const api = {
 
   // Tasks
   tasks: () => req<Task[]>('/tasks'),
+  createTask: (input: CreateTaskInput) => req<Task>('/tasks', json('POST', input)),
   setTaskDone: (id: string, done: boolean) => req<Task>(`/tasks/${id}`, json('PATCH', { done })),
+  deleteTask: (id: string) => req<{ ok: true }>(`/tasks/${id}`, { method: 'DELETE' }),
 
   // Broadcast
   sampleRecipients: () => req<Recipient[]>('/broadcast/sample'),
+  broadcastLogs: () => req<BroadcastLog[]>('/broadcast/logs'),
   parseRecipients: (file: File) => {
     const form = new FormData();
     form.append('file', file);

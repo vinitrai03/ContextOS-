@@ -270,6 +270,10 @@ export async function handleMock(req: NextRequest, path: string[]) {
       }
       if (a === 'tasks') return ok(tasks);
       if (a === 'broadcast' && b === 'sample') return ok(sample);
+      if (a === 'broadcast' && b === 'logs')
+        return ok([
+          { id: 'b1', title: 'Infosys drive invitation', audience: '612 recipients', status: 'sent', sentAt: at(9, 0), sentCount: 612, failedCount: 0 },
+        ]);
       if (a === 'knowledge' && b === 'suggestions') return ok(KB.map((k) => k.q));
       if (a === 'knowledge' && b === 'recent')
         return ok(KB.map((k, i) => ({ id: `d${i}`, question: k.q, decision: k.decision, meeting: k.history.find((h) => h.kind === 'Meeting')?.text ?? 'Meeting' })));
@@ -299,7 +303,9 @@ export async function handleMock(req: NextRequest, path: string[]) {
       if (a === 'meetings' && b === 'join') {
         const { code } = (await req.json()) as { code: string };
         const meeting = meetings.find((m) => m.code === code.trim().toLowerCase());
-        return meeting ? ok({ id: meeting.id }) : fail('No meeting found with that code', 404);
+        if (!meeting) return fail('No meeting found with that code', 404);
+        if (meeting.status === 'past') return fail('This meeting has ended and its code has expired.', 410);
+        return ok({ id: meeting.id });
       }
       if (a === 'meetings' && b && c === 'chat') return ok({ ok: true }); // real: broadcast to the room
       if (a === 'meetings' && b && c === 'end') {
@@ -326,6 +332,22 @@ export async function handleMock(req: NextRequest, path: string[]) {
       if (a === 'broadcast' && b === 'send') {
         const { recipients } = (await req.json()) as { draft: EmailDraft; recipients: Recipient[] };
         return ok({ sent: recipients.length, failed: 0 }); // real: send one email per recipient via Gmail API / SMTP
+      }
+      if (a === 'tasks' && !b) {
+        const input = (await req.json()) as { title?: string; meetingId?: string; ownerEmail?: string; due?: string };
+        const meeting = meetings.find((m) => m.id === input.meetingId);
+        const task: Task = {
+          id: `t${Date.now()}`,
+          title: (input.title ?? '').trim() || 'Untitled task',
+          owner: input.ownerEmail ? input.ownerEmail.split('@')[0] : 'You',
+          mine: !input.ownerEmail || input.ownerEmail === mockProfile.email,
+          due: input.due ? new Date(input.due).toISOString() : at(17, 0, 3),
+          source: meeting?.title ?? 'Meeting',
+          sourceMeetingId: meeting?.id,
+          done: false,
+        };
+        tasks.unshift(task);
+        return ok(task);
       }
       if (a === 'knowledge' && b === 'ask') {
         const { question } = (await req.json()) as { question: string };
@@ -358,6 +380,12 @@ export async function handleMock(req: NextRequest, path: string[]) {
       if (fullName?.trim()) mockProfile.fullName = fullName.trim();
       if (role !== undefined) mockProfile.role = role.trim() || 'member';
       return ok(mockProfile);
+    }
+    if (method === 'DELETE' && a === 'tasks' && b) {
+      const idx = tasks.findIndex((t) => t.id === b);
+      if (idx < 0) return fail('Task not found', 404);
+      tasks.splice(idx, 1);
+      return ok({ ok: true });
     }
 
     return fail('Not found', 404);

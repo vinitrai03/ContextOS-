@@ -1,9 +1,12 @@
 'use client';
 import { useState } from 'react';
 import { api } from '@/lib/api';
+import { useAsync } from '@/lib/useAsync';
+import { when } from '@/lib/format';
 import type { EmailDraft, Recipient } from '@/lib/types';
 
 export default function BroadcastPage() {
+  const { data: logs, setData: setLogs } = useAsync(api.broadcastLogs);
   const [recipients, setRecipients] = useState<Recipient[]>([]);
   const [fileName, setFileName] = useState('');
   const [instruction, setInstruction] = useState(
@@ -50,6 +53,7 @@ export default function BroadcastPage() {
     if (res) {
       setSentCount(res.sent);
       setState('sent');
+      api.broadcastLogs().then(setLogs).catch(() => {});
     }
   };
 
@@ -163,6 +167,26 @@ export default function BroadcastPage() {
           {state === 'sent' && <p style={{ margin: '12px 0 0' }}><b>All {sentCount} emails sent.</b></p>}
         </div>
       </div>
+
+      {logs && logs.length > 0 && (
+        <div className='card' style={{ marginTop: 24 }}>
+          <h2>Recent broadcasts &amp; delivery log</h2>
+          {logs.map((l) => (
+            <div className='row' key={l.id}>
+              <div>
+                {l.title}
+                <small>
+                  {when(l.sentAt)} · {l.audience} · {l.sentCount} sent
+                  {l.failedCount > 0 ? `, ${l.failedCount} failed` : ''}
+                </small>
+              </div>
+              <span className={`tag ${l.failedCount > 0 ? '' : l.status === 'sent' ? 'ok' : ''}`}>
+                {l.failedCount > 0 ? `${l.failedCount} failed` : l.status === 'sent' ? 'Sent' : l.status}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

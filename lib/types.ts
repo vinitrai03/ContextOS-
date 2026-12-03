@@ -90,3 +90,20 @@ export type Profile = {
   role: string;
   initials: string;
 };
+
+export type BroadcastLog = {
+  id: string;
+  title: string;
+  audience: string;
+  status: 'draft' | 'scheduled' | 'sent';
+  sentAt: string;
+  sentCount: number;
+  failedCount: number;
+};
+
+export type CreateTaskInput = {
+  title: string;
+  meetingId: string;
+  ownerEmail?: string;
+  due?: string;
+};

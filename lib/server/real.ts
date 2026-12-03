@@ -27,8 +27,10 @@ import { fillTemplate, isEmailConfigured, sendEmails, type OutgoingEmail } from 
 import { parseRecipients } from './mock';
 import { aiDraftEmail, aiPickDecision, aiResolveInvitees, aiSummarizeMeeting, isAIConfigured } from './ai';
 import type {
+  BroadcastLog,
   CreateMeetingInput,
   CreateMeetingResult,
+  CreateTaskInput,
   Dashboard,
   EmailDraft,
   KnowledgeAnswer,
@@ -215,6 +217,7 @@ export async function handleReal(req: NextRequest, path: string[]) {
     if (a === 'meetings' && b && d === 'recap') return recap(c, b);
     if (a === 'tasks' && !b) return listTasks(c);
     if (a === 'broadcast' && b === 'sample') return ok(SAMPLE);
+    if (a === 'broadcast' && b === 'logs') return broadcastLogs(c);
     if (a === 'knowledge' && b === 'suggestions') return suggestions(c);
     if (a === 'knowledge' && b === 'recent') return recentDecisions(c);
     if (a === 'profile' && !b) return getProfile(c);
@@ -224,6 +227,7 @@ export async function handleReal(req: NextRequest, path: string[]) {
     if (a === 'meetings' && b === 'join') return joinByCode(c);
     if (a === 'meetings' && b && d === 'chat') return chat(c, b);
     if (a === 'meetings' && b && d === 'end') return endMeeting(c, b);
+    if (a === 'tasks' && !b) return createTask(c);
     if (a === 'broadcast' && b === 'parse') return parse(c);
     if (a === 'broadcast' && b === 'draft') return draft(c);
     if (a === 'broadcast' && b === 'send') return sendBroadcast(c);
@@ -231,6 +235,7 @@ export async function handleReal(req: NextRequest, path: string[]) {
   }
   if (method === 'PATCH' && a === 'tasks' && b) return setTaskDone(c, b);
   if (method === 'PATCH' && a === 'profile' && !b) return updateProfile(c);
+  if (method === 'DELETE' && a === 'tasks' && b) return deleteTask(c, b);
   return fail('Not found', 404);
 }
 
@@ -388,8 +393,14 @@ async function joinByCode(c: Ctx) {
   const { code } = (await c.req.json()) as { code?: string };
   const clean = (code ?? '').trim().toLowerCase();
   if (!clean) return fail('Enter a meeting code.');
-  const m = check(await c.db.from('meetings').select('id').eq('code', clean).maybeSingle()) as { id: string } | null;
-  return m ? ok({ id: m.id }) : fail('No meeting found with that code', 404);
+  const m = check(await c.db.from('meetings').select('id,status,expire_link').eq('code', clean).maybeSingle()) as {
+    id: string;
+    status: string;
+    expire_link: boolean;
+  } | null;
+  if (!m) return fail('No meeting found with that code', 404);
+  if (m.status === 'past' && m.expire_link) return fail('This meeting has ended and its code has expired.', 410);
+  return ok({ id: m.id });
 }
 
 /** Opening a meeting adds you to it (unless it's invite-only and you weren't invited). */
@@ -687,6 +698,50 @@ async function setTaskDone(c: Ctx, id: string) {
   return row ? ok(toTask(row, c.email)) : fail("Task not found, or you can't change it.", 404);
 }
 
+async function createTask(c: Ctx) {
+  const input = (await c.req.json()) as CreateTaskInput;
+  const title = (input.title ?? '').trim().slice(0, 300);
+  if (!title) return fail('Task title is required.');
+  if (!UUID.test(input.meetingId ?? '')) return fail('Pick a valid meeting for this task.');
+
+  const ownerEmail = (input.ownerEmail ?? '').trim().toLowerCase() || c.email;
+  if (!/\S+@\S+\.\S+/.test(ownerEmail)) return fail('Enter a valid owner email.');
+
+  const dueAt = input.due ? new Date(input.due) : null;
+  if (dueAt && Number.isNaN(dueAt.getTime())) return fail('Invalid due date.');
+
+  const { data: prof } = await c.db.from('profiles').select('full_name').eq('email', ownerEmail).maybeSingle();
+  const ownerName = (prof as { full_name?: string } | null)?.full_name || nameFromEmail(ownerEmail);
+
+  const { data: row, error } = await c.db
+    .from('tasks')
+    .insert({
+      meeting_id: input.meetingId,
+      title,
+      owner_email: ownerEmail,
+      owner_name: ownerName,
+      due_at: dueAt ? dueAt.toISOString() : null,
+      created_by_ai: false,
+    })
+    .select('*, meetings(title)')
+    .single();
+
+  if (error) {
+    return fail(
+      error.code === '42501' ? 'Only the meeting host can add tasks to that meeting.' : error.message,
+      error.code === '42501' ? 403 : 400,
+    );
+  }
+  return ok(toTask(row as TaskRow, c.email));
+}
+
+async function deleteTask(c: Ctx, id: string) {
+  if (!UUID.test(id)) return fail('Task not found', 404);
+  const { data, error } = await c.db.from('tasks').delete().eq('id', id).select('id').maybeSingle();
+  if (error) return fail(error.message, 403);
+  return data ? ok({ ok: true }) : fail('Only the meeting host can delete this task.', 403);
+}
+
 // ---------- broadcast ----------
 const SAMPLE: Recipient[] = [
   { name: 'Aarav Sharma', email: 'aarav.sharma@example.edu' },
@@ -754,6 +809,41 @@ async function sendBroadcast(c: Ctx) {
     .eq('id', bc.id);
 
   const data: SendResult = { sent, failed: results.length - sent };
+  return ok(data);
+}
+
+async function broadcastLogs(c: Ctx) {
+  const rows = check(
+    await c.db
+      .from('broadcasts')
+      .select('id,title,audience,status,sent_at,recipients_count')
+      .order('created_at', { ascending: false })
+      .limit(10),
+  ) as { id: string; title: string; audience: string; status: 'draft' | 'scheduled' | 'sent'; sent_at: string; recipients_count: number }[];
+
+  const ids = rows.map((r) => r.id);
+  const failedMap = new Map<string, number>();
+  if (ids.length) {
+    const { data: logs } = await c.db
+      .from('email_log')
+      .select('ref_id')
+      .eq('kind', 'broadcast')
+      .eq('status', 'failed')
+      .in('ref_id', ids);
+    for (const l of (logs ?? []) as { ref_id: string }[]) {
+      failedMap.set(l.ref_id, (failedMap.get(l.ref_id) ?? 0) + 1);
+    }
+  }
+
+  const data: BroadcastLog[] = rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    audience: r.audience,
+    status: r.status,
+    sentAt: r.sent_at,
+    sentCount: r.recipients_count,
+    failedCount: failedMap.get(r.id) ?? 0,
+  }));
   return ok(data);
 }
 
