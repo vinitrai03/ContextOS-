@@ -102,15 +102,35 @@ export default function LiveMeetingPage() {
     } catch {}
   };
 
+  const decideAll = async (allow: boolean) => {
+    setData((d) => d && { ...d, waiting: [] });
+    try {
+      await api.admitAll(id, allow);
+      const fresh = await api.meeting(id);
+      setData(fresh);
+    } catch {}
+  };
+
   if (status === 'pending') {
     return (
       <div className='page'>
-        <div className='lb' style={{ marginBottom: 12 }}>Waiting room &nbsp;·&nbsp; {data?.meeting.title ?? ''}</div>
-        <div className='card' style={{ maxWidth: 520 }}>
-          <h2>Waiting for the host to let you in</h2>
-          <p className='lede' style={{ margin: '8px 0 18px' }}>
-            The host has enabled the waiting room for this meeting. You&apos;ll enter automatically as soon as they admit you.
-          </p>
+        <div className='lb' style={{ marginBottom: 16 }}>
+          Waiting room &nbsp;·&nbsp; {data?.meeting.title ?? ''}
+        </div>
+        <h1>
+          Waiting for
+          <br />
+          <em>approval.</em>
+        </h1>
+        <p className='lede'>
+          The host has turned on the waiting room for this meeting. You&apos;ll enter automatically as soon as they
+          admit you.
+        </p>
+        <div className='card' style={{ maxWidth: 520, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
+          <span className='ai-banner-badge'>
+            <span className='ai-banner-dot' />
+            Waiting for host
+          </span>
           <Link className='btn o s' href='/meetings'>Back to meetings</Link>
         </div>
       </div>
@@ -120,17 +140,23 @@ export default function LiveMeetingPage() {
   if (status === 'denied') {
     return (
       <div className='page'>
-        <div className='lb' style={{ marginBottom: 12 }}>Access denied &nbsp;·&nbsp; {data?.meeting.title ?? ''}</div>
-        <div className='card' style={{ maxWidth: 520 }}>
-          <h2>You were not admitted to this meeting</h2>
-          <p className='lede' style={{ margin: '8px 0 18px' }}>
-            The host declined your request to join.
-          </p>
-          <Link className='btn o s' href='/meetings'>Back to meetings</Link>
+        <div className='lb' style={{ marginBottom: 16 }}>
+          Waiting room &nbsp;·&nbsp; {data?.meeting.title ?? ''}
         </div>
+        <h1>
+          Entry
+          <br />
+          <em>declined.</em>
+        </h1>
+        <p className='lede'>
+          The host did not admit you to this meeting. Contact the host if you think this was a mistake.
+        </p>
+        <Link className='btn o' href='/meetings'>Back to meetings</Link>
       </div>
     );
   }
+
+  const waiting = data?.waiting ?? [];
 
   return (
     <div className='page'>
@@ -138,6 +164,61 @@ export default function LiveMeetingPage() {
         <span className='tag live'>Live</span> &nbsp;{data?.meeting.title ?? ''}
       </div>
       {error && <p className='err'>{error}</p>}
+
+      {data?.isHost && waiting.length > 0 && (
+        <div className='card' style={{ marginBottom: 20, borderColor: 'var(--fg)' }} role='region' aria-label='Waiting room requests'>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span className='ai-banner-dot' />
+              <h2 style={{ margin: 0 }}>
+                {waiting.length} {waiting.length === 1 ? 'person' : 'people'} waiting to join
+              </h2>
+            </div>
+            {waiting.length > 1 && (
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className='btn s' type='button' onClick={() => decideAll(true)}>
+                  Admit all ({waiting.length})
+                </button>
+                <button className='tg' type='button' onClick={() => decideAll(false)}>
+                  Deny all
+                </button>
+              </div>
+            )}
+          </div>
+          <div style={{ maxHeight: 220, overflowY: 'auto' }}>
+            {waiting.map((w) => (
+              <div className='row' key={w.id} style={{ padding: '10px 0' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <div
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: '50%',
+                      background: 'var(--soft)',
+                      border: '1px solid var(--line)',
+                      display: 'grid',
+                      placeItems: 'center',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {w.initials}
+                  </div>
+                  <div>
+                    {w.name}
+                    <small>{w.email}</small>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button className='btn s' type='button' onClick={() => decide(w.id, true)}>Admit</button>
+                  <button className='tg' type='button' onClick={() => decide(w.id, false)}>Deny</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       <div className='stage'>
         <div>
           {lk?.configured ? (
@@ -171,23 +252,6 @@ export default function LiveMeetingPage() {
         </div>
 
         <div className='ai'>
-          {data?.isHost && (data.waiting?.length ?? 0) > 0 && (
-            <div className='card'>
-              <div className='lb' style={{ marginBottom: 8 }}>Waiting room ({data.waiting!.length})</div>
-              {data.waiting!.map((w) => (
-                <div className='row' key={w.id} style={{ padding: '8px 0' }}>
-                  <div>
-                    {w.name}
-                    <small>{w.email}</small>
-                  </div>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <button className='btn s' type='button' onClick={() => decide(w.id, true)}>Admit</button>
-                    <button className='tg' type='button' onClick={() => decide(w.id, false)}>Deny</button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
           <div className='card'>
             <h2>AI is listening</h2>
             <div className='tr' ref={trRef} aria-live='polite'>

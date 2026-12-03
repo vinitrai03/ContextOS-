@@ -53,6 +53,8 @@ export const api = {
   meetingToken: (id: string) => req<LiveKitTokenResult>(`/meetings/${id}/token`, json('POST', {})),
   admitParticipant: (id: string, participantId: string, allow: boolean) =>
     req<{ ok: true }>(`/meetings/${id}/admit`, json('POST', { participantId, allow })),
+  admitAll: (id: string, allow: boolean) =>
+    req<{ ok: true }>(`/meetings/${id}/admit`, json('POST', { all: true, allow })),
   joinByCode: (code: string) => req<{ id: string }>('/meetings/join', json('POST', { code })),
   createMeeting: (input: CreateMeetingInput) =>
     req<CreateMeetingResult>('/meetings', json('POST', input)),

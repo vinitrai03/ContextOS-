@@ -670,16 +670,31 @@ async function livekitToken(c: Ctx, id: string) {
   return ok({ configured: true, token, url, roomName } satisfies LiveKitTokenResult);
 }
 
-/** Host only: admits or denies a participant waiting in the waiting room. */
+/** Host only: admits or denies one participant (or all pending) in the waiting room. */
 async function admitParticipant(c: Ctx, id: string) {
   const m = await getMeeting(c, id);
   if (!m) return fail('Meeting not found', 404);
   if (m.host_id !== c.user.id) return fail('Only the host can admit participants.', 403);
 
-  const { participantId, allow } = (await c.req.json()) as { participantId?: string; allow?: boolean };
-  if (!UUID.test(participantId ?? '')) return fail('Participant not found', 404);
-
+  const { participantId, all, allow } = (await c.req.json()) as {
+    participantId?: string;
+    all?: boolean;
+    allow?: boolean;
+  };
   const status = allow ? 'admitted' : 'denied';
+
+  if (all) {
+    check(
+      await supabaseAdmin()
+        .from('meeting_participants')
+        .update({ access_status: status })
+        .eq('meeting_id', id)
+        .eq('access_status', 'pending'),
+    );
+    return ok({ ok: true });
+  }
+
+  if (!UUID.test(participantId ?? '')) return fail('Participant not found', 404);
   check(
     await supabaseAdmin()
       .from('meeting_participants')
