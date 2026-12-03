@@ -161,16 +161,12 @@ export default function SettingsPage() {
     }
   };
 
-  const initials =
-    data?.initials ||
-    fullName
-      .trim()
-      .split(/\s+/)
-      .map((w) => w[0])
-      .join('')
-      .slice(0, 2)
-      .toUpperCase() ||
-    'U';
+  const initials = (() => {
+    const parts = (fullName || data?.fullName || '').trim().split(/[\s._-]+/).filter(Boolean);
+    if (!parts.length) return data?.initials || 'U';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  })();
 
   return (
     <div className='page'>
