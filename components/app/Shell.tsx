@@ -1,7 +1,10 @@
 'use client';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { Moon, Sun } from 'lucide-react';
 import { supabaseBrowser } from '@/lib/supabase/client';
+import { initTheme, toggleThemeSmooth, type Theme } from '@/lib/theme';
 
 const NAV = [
   { href: '/', label: 'Home' },
@@ -14,15 +17,12 @@ const NAV = [
 export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
+  const [theme, setTheme] = useState<Theme>('light');
   const active = (href: string) => (href === '/' ? path === '/' : path.startsWith(href));
 
-  const toggleTheme = () => {
-    const root = document.documentElement;
-    const current =
-      root.getAttribute('data-theme') ??
-      (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-    root.setAttribute('data-theme', current === 'dark' ? 'light' : 'dark');
-  };
+  useEffect(() => {
+    setTheme(initTheme());
+  }, []);
 
   return (
     <div className='ax'>
@@ -43,8 +43,14 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <Link className='tg' href='/settings'>
           Profile
         </Link>
-        <button className='tg' type='button' onClick={toggleTheme}>
-          Theme
+        <button
+          className='tg icon'
+          type='button'
+          onClick={(e) => toggleThemeSmooth(e, setTheme)}
+          aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+        >
+          {theme === 'dark' ? <Sun size={15} aria-hidden='true' /> : <Moon size={15} aria-hidden='true' />}
         </button>
         <button
           className='tg'

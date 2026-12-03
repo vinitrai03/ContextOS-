@@ -1,7 +1,8 @@
 'use client';
 
-import { FormEvent, ReactNode, useState } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { FormEvent, ReactNode, useEffect, useState } from 'react';
+import { Eye, EyeOff, Moon, Sun } from 'lucide-react';
+import { initTheme, toggleThemeSmooth, type Theme } from '@/lib/theme';
 
 // ==================== Styles (scoped with a cx- prefix) ====================
 // Uses the --font-inter-tight variable set in app/layout.tsx.
@@ -49,8 +50,11 @@ const CSS = `
 .cx-actions{display:flex;align-items:center;gap:10px;margin-left:auto}
 .cx-pill{padding:9px 18px;border:1px solid var(--cx-fg);border-radius:99px;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--cx-fg);text-decoration:none;transition:background .2s,color .2s}
 .cx-pill:hover{background:var(--cx-fg);color:var(--cx-bg)}
-.cx-theme{padding:8px 14px;border:1px solid var(--cx-line);border-radius:99px;background:transparent;cursor:pointer;font-size:11px;font-weight:500;letter-spacing:.14em;text-transform:uppercase;color:var(--cx-mut)}
+.cx-theme{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:1px solid var(--cx-line);border-radius:99px;background:transparent;cursor:pointer;color:var(--cx-mut);transition:color .2s,border-color .2s}
 .cx-theme:hover{color:var(--cx-fg);border-color:var(--cx-fg)}
+.cx-theme svg{transition:transform .35s cubic-bezier(.22,1,.36,1)}
+.cx-theme:hover svg{transform:rotate(18deg) scale(1.06)}
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
 .cx-center{flex:1;display:flex;align-items:center;justify-content:center}
 .cx-form{width:372px;max-width:100%}
 .cx-fx{animation:cx-up .8s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(var(--i)*.07s + .05s)}
@@ -242,14 +246,11 @@ export function SignInPage({
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
   const [loading, setLoading] = useState(false);
   const [forgotLoading, setForgotLoading] = useState(false);
+  const [theme, setTheme] = useState<Theme>('light');
 
-  const toggleTheme = () => {
-    const root = document.documentElement;
-    const current =
-      root.getAttribute('data-theme') ??
-      (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-    root.setAttribute('data-theme', current === 'dark' ? 'light' : 'dark');
-  };
+  useEffect(() => {
+    setTheme(initTheme());
+  }, []);
 
   const validate = () => {
     const next: { email?: string; password?: string } = {};
@@ -358,8 +359,14 @@ export function SignInPage({
             <a className='cx-pill' href={signup ? '/login' : requestAccessHref}>
               {signup ? 'Sign in' : 'Sign up'}
             </a>
-            <button className='cx-theme' type='button' onClick={toggleTheme}>
-              Theme
+            <button
+              className='cx-theme'
+              type='button'
+              onClick={(e) => toggleThemeSmooth(e, setTheme)}
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+            >
+              {theme === 'dark' ? <Sun size={15} aria-hidden='true' /> : <Moon size={15} aria-hidden='true' />}
             </button>
           </div>
         </div>

@@ -1,5 +1,6 @@
 /* ContextOS app styles. Everything is scoped under .ax so it cannot clash with your login page or Tailwind. */
-.ax{--bg:#fff;--fg:#0A0A0A;--mut:#737373;--line:#E5E5E5;--soft:#F5F5F5;--ok:#1F9D5C;--bad:#E5484D;min-height:100dvh;background:var(--bg);color:var(--fg);font:15px/1.5 var(--font-inter-tight),system-ui,-apple-system,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased}
+.ax{--bg:#fff;--fg:#0A0A0A;--mut:#737373;--line:#E5E5E5;--soft:#F5F5F5;--ok:#1F9D5C;--bad:#E5484D;min-height:100dvh;background:var(--bg);color:var(--fg);font:15px/1.5 var(--font-inter-tight),system-ui,-apple-system,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased;transition:background-color .35s ease,color .35s ease}
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
 .ax *{box-sizing:border-box}
 .ax button,.ax input,.ax textarea{font:inherit;color:inherit}
 .ax :focus-visible{outline:2px solid var(--fg);outline-offset:3px}
@@ -10,7 +11,10 @@
 .ax nav a{padding:8px 14px;border-radius:99px;color:var(--mut);text-decoration:none;font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;white-space:nowrap}
 .ax nav a:hover{color:var(--fg)}
 .ax nav a[aria-current]{background:var(--fg);color:var(--bg)}
-.ax .tg{border:1px solid var(--line);background:transparent;border-radius:99px;padding:7px 13px;cursor:pointer;color:var(--mut);font-size:11px;font-weight:500;letter-spacing:.12em;text-transform:uppercase}
+.ax .tg{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:transparent;border-radius:99px;padding:7px 13px;cursor:pointer;color:var(--mut);font-size:11px;font-weight:500;letter-spacing:.12em;text-transform:uppercase;transition:color .2s ease,border-color .2s ease,transform .2s ease}
+.ax .tg.icon{width:34px;height:34px;padding:0}
+.ax .tg svg{transition:transform .35s cubic-bezier(.22,1,.36,1)}
+.ax .tg:hover svg{transform:rotate(18deg) scale(1.06)}
 .ax .tg:hover{color:var(--fg);border-color:var(--fg)}
 .ax main{padding:44px clamp(18px,4vw,48px) 80px;max-width:1240px;margin:0 auto}
 .ax .page{animation:up .6s cubic-bezier(.2,.7,.2,1)}
