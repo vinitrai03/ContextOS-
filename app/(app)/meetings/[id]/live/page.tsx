@@ -1,10 +1,11 @@
 'use client';
 import { FormEvent, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import VideoStage from '@/components/meetings/VideoStage';
 import { api } from '@/lib/api';
 import { useAsync } from '@/lib/useAsync';
-import type { LiveEvent } from '@/lib/types';
+import type { LiveEvent, LiveKitTokenResult } from '@/lib/types';
 
 type Line = Extract<LiveEvent, { type: 'transcript' }>['line'];
 type Msg = { from: string; text: string };
@@ -12,8 +13,8 @@ type Msg = { from: string; text: string };
 export default function LiveMeetingPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const { data, error } = useAsync(() => api.meeting(id), [id]);
-  const { data: lk } = useAsync(() => api.meetingToken(id), [id]);
+  const { data, setData, error } = useAsync(() => api.meeting(id), [id]);
+  const [lk, setLk] = useState<LiveKitTokenResult | null>(null);
 
   const [lines, setLines] = useState<Line[]>([]);
   const [points, setPoints] = useState<string[]>([]);
@@ -26,8 +27,28 @@ export default function LiveMeetingPage() {
   const trRef = useRef<HTMLDivElement>(null);
   const chatRef = useRef<HTMLDivElement>(null);
 
-  // Live stream from the backend (transcript, notes, chat, end-of-meeting)
+  const status = data?.accessStatus ?? 'admitted';
+  const admitted = Boolean(data) && status === 'admitted';
+
+  // Poll waiting room status (for pending guests and for the host to see new arrivals)
   useEffect(() => {
+    if (!data || (status !== 'pending' && !data.isHost)) return;
+    const ms = status === 'pending' ? 2500 : 3000;
+    const t = setInterval(() => {
+      api.meeting(id).then(setData).catch(() => {});
+    }, ms);
+    return () => clearInterval(t);
+  }, [id, status, data?.isHost, Boolean(data), setData]);
+
+  // Fetch LiveKit token only after admitted
+  useEffect(() => {
+    if (!admitted) return;
+    api.meetingToken(id).then(setLk).catch(() => {});
+  }, [id, admitted]);
+
+  // Live stream from the backend (only after admitted)
+  useEffect(() => {
+    if (!admitted) return;
     const es = new EventSource(api.liveUrl(id));
     es.onmessage = (e) => {
       const ev = JSON.parse(e.data) as LiveEvent;
@@ -41,7 +62,7 @@ export default function LiveMeetingPage() {
     };
     es.onerror = () => es.close();
     return () => es.close();
-  }, [id, router]);
+  }, [id, router, admitted]);
 
   useEffect(() => {
     trRef.current?.scrollTo({ top: trRef.current.scrollHeight });
@@ -71,6 +92,45 @@ export default function LiveMeetingPage() {
   };
 
   const toggle = (k: keyof typeof on) => setOn({ ...on, [k]: !on[k] });
+
+  const decide = async (participantId: string, allow: boolean) => {
+    setData((d) => d && { ...d, waiting: (d.waiting ?? []).filter((w) => w.id !== participantId) });
+    try {
+      await api.admitParticipant(id, participantId, allow);
+      const fresh = await api.meeting(id);
+      setData(fresh);
+    } catch {}
+  };
+
+  if (status === 'pending') {
+    return (
+      <div className='page'>
+        <div className='lb' style={{ marginBottom: 12 }}>Waiting room &nbsp;·&nbsp; {data?.meeting.title ?? ''}</div>
+        <div className='card' style={{ maxWidth: 520 }}>
+          <h2>Waiting for the host to let you in</h2>
+          <p className='lede' style={{ margin: '8px 0 18px' }}>
+            The host has enabled the waiting room for this meeting. You&apos;ll enter automatically as soon as they admit you.
+          </p>
+          <Link className='btn o s' href='/meetings'>Back to meetings</Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (status === 'denied') {
+    return (
+      <div className='page'>
+        <div className='lb' style={{ marginBottom: 12 }}>Access denied &nbsp;·&nbsp; {data?.meeting.title ?? ''}</div>
+        <div className='card' style={{ maxWidth: 520 }}>
+          <h2>You were not admitted to this meeting</h2>
+          <p className='lede' style={{ margin: '8px 0 18px' }}>
+            The host declined your request to join.
+          </p>
+          <Link className='btn o s' href='/meetings'>Back to meetings</Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className='page'>
@@ -111,6 +171,23 @@ export default function LiveMeetingPage() {
         </div>
 
         <div className='ai'>
+          {data?.isHost && (data.waiting?.length ?? 0) > 0 && (
+            <div className='card'>
+              <div className='lb' style={{ marginBottom: 8 }}>Waiting room ({data.waiting!.length})</div>
+              {data.waiting!.map((w) => (
+                <div className='row' key={w.id} style={{ padding: '8px 0' }}>
+                  <div>
+                    {w.name}
+                    <small>{w.email}</small>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button className='btn s' type='button' onClick={() => decide(w.id, true)}>Admit</button>
+                    <button className='tg' type='button' onClick={() => decide(w.id, false)}>Deny</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
           <div className='card'>
             <h2>AI is listening</h2>
             <div className='tr' ref={trRef} aria-live='polite'>

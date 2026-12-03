@@ -11,7 +11,14 @@ export type Meeting = {
 };
 
 export type Participant = { id: string; name: string; initials: string };
-export type MeetingDetail = { meeting: Meeting; participants: Participant[] };
+export type WaitingPerson = { id: string; name: string; email: string; initials: string };
+export type MeetingDetail = {
+  meeting: Meeting;
+  participants: Participant[];
+  isHost?: boolean;
+  accessStatus?: 'admitted' | 'pending' | 'denied';
+  waiting?: WaitingPerson[];
+};
 
 export type Task = {
   id: string;

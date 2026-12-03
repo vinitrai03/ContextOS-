@@ -46,6 +46,7 @@ import type {
   Recipient,
   SendResult,
   Task,
+  WaitingPerson,
 } from '@/lib/types';
 
 // ---------- database row shapes ----------
@@ -59,10 +60,19 @@ type MeetingRow = {
   host_id: string | null;
   attendees_count: number;
   require_sign_in: boolean;
+  waiting_room: boolean;
   expire_link: boolean;
   automation: Partial<CreateMeetingInput['automation']> | null;
 };
-type ParticipantRow = { id: string; user_id: string | null; name: string; initials: string; email: string; attended: boolean };
+type ParticipantRow = {
+  id: string;
+  user_id: string | null;
+  name: string;
+  initials: string;
+  email: string;
+  attended: boolean;
+  access_status?: 'pending' | 'admitted' | 'denied';
+};
 type TaskRow = {
   id: string;
   meeting_id: string;
@@ -244,6 +254,7 @@ export async function handleReal(req: NextRequest, path: string[]) {
     if (a === 'meetings' && b && d === 'chat') return chat(c, b);
     if (a === 'meetings' && b && d === 'end') return endMeeting(c, b);
     if (a === 'meetings' && b && d === 'token') return livekitToken(c, b);
+    if (a === 'meetings' && b && d === 'admit') return admitParticipant(c, b);
     if (a === 'tasks' && !b) return createTask(c);
     if (a === 'broadcast' && b === 'parse') return parse(c);
     if (a === 'broadcast' && b === 'draft') return draft(c);
@@ -364,10 +375,26 @@ async function createMeeting(c: Ctx) {
     }
   }
   const people = [
-    { meeting_id: meeting.id, user_id: c.user.id, email: c.email, name: c.name, initials: initialsOf(c.name), role: 'host' },
+    {
+      meeting_id: meeting.id,
+      user_id: c.user.id,
+      email: c.email,
+      name: c.name,
+      initials: initialsOf(c.name),
+      role: 'host',
+      access_status: 'admitted',
+    },
     ...invitees.slice(0, 500).map((e) => {
       const n = nameFromEmail(e);
-      return { meeting_id: meeting!.id, user_id: null, email: e, name: n, initials: initialsOf(n), role: 'attendee' };
+      return {
+        meeting_id: meeting!.id,
+        user_id: null,
+        email: e,
+        name: n,
+        initials: initialsOf(n),
+        role: 'attendee',
+        access_status: meeting!.waiting_room ? 'pending' : 'admitted',
+      };
     }),
   ];
   check(await c.db.from('meeting_participants').upsert(people, { onConflict: 'meeting_id,email', ignoreDuplicates: true }));
@@ -423,14 +450,18 @@ async function joinByCode(c: Ctx) {
   return ok({ id: m.id });
 }
 
-/** Opening a meeting adds you to it (unless it's invite-only and you weren't invited). */
+/** Opening a meeting adds you to it (or places you in the waiting room if enabled). */
 async function meetingDetail(c: Ctx, id: string) {
   const m = await getMeeting(c, id);
   if (!m) return fail('Meeting not found', 404);
 
   const admin = supabaseAdmin();
   const list = check(
-    await admin.from('meeting_participants').select('id,user_id,name,initials,email,attended').eq('meeting_id', id).order('created_at'),
+    await admin
+      .from('meeting_participants')
+      .select('id,user_id,name,initials,email,attended,access_status')
+      .eq('meeting_id', id)
+      .order('created_at'),
   ) as ParticipantRow[];
   const me = list.find((p) => p.user_id === c.user.id || p.email === c.email);
   const isHost = m.host_id === c.user.id;
@@ -439,6 +470,34 @@ async function meetingDetail(c: Ctx, id: string) {
     if (m.status === 'past' && m.expire_link) return fail('This meeting has ended and its link no longer works.', 410);
     const hasInviteList = list.some((p) => p.user_id !== m.host_id);
     if (m.require_sign_in && hasInviteList) return fail("You're not on the invite list for this meeting.", 403);
+  }
+
+  // Waiting room check for non-host visitors while the meeting is open
+  let myStatus: 'admitted' | 'pending' | 'denied' = 'admitted';
+  if (!isHost && m.status !== 'past' && m.waiting_room) {
+    myStatus = me?.access_status ?? 'pending';
+    if (!me || !me.user_id) {
+      const pendingRow = {
+        meeting_id: id,
+        user_id: c.user.id,
+        email: c.email,
+        name: me?.name || c.name,
+        initials: me?.initials || initialsOf(c.name),
+        attended: false,
+        access_status: myStatus,
+      };
+      check(await admin.from('meeting_participants').upsert(pendingRow, { onConflict: 'meeting_id,email' }));
+    }
+    if (myStatus !== 'admitted') {
+      const ready = await notesReadySet(c, [id]);
+      const data: MeetingDetail = {
+        meeting: toMeeting(m, ready.has(id)),
+        participants: [],
+        isHost: false,
+        accessStatus: myStatus,
+      };
+      return ok(data);
+    }
   }
 
   // Join (or mark yourself present) while the meeting is on
@@ -450,6 +509,7 @@ async function meetingDetail(c: Ctx, id: string) {
       name: me?.name || c.name,
       initials: me?.initials || initialsOf(c.name),
       attended: true,
+      access_status: 'admitted' as const,
       joined_at: new Date().toISOString(),
     };
     check(await admin.from('meeting_participants').upsert(row, { onConflict: 'meeting_id,email' }));
@@ -459,14 +519,30 @@ async function meetingDetail(c: Ctx, id: string) {
     else Object.assign(me, row);
   }
 
-  const shown = list.filter((p) => p.attended || p.user_id === m.host_id);
+  const shown = list.filter((p) => (p.attended || p.user_id === m.host_id) && p.access_status !== 'pending' && p.access_status !== 'denied');
   const participants: Participant[] = shown.map((p) => ({
     id: p.id,
     name: p.user_id === c.user.id ? 'You' : p.name,
     initials: p.initials || initialsOf(p.name),
   }));
+  const waiting: WaitingPerson[] = isHost
+    ? list
+        .filter((p) => p.access_status === 'pending')
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          email: p.email,
+          initials: p.initials || initialsOf(p.name),
+        }))
+    : [];
   const ready = await notesReadySet(c, [id]);
-  const data: MeetingDetail = { meeting: toMeeting(m, ready.has(id)), participants };
+  const data: MeetingDetail = {
+    meeting: toMeeting(m, ready.has(id)),
+    participants,
+    isHost,
+    accessStatus: myStatus,
+    waiting,
+  };
   return ok(data);
 }
 
@@ -564,6 +640,18 @@ async function livekitToken(c: Ctx, id: string) {
   if (!m) return fail('Meeting not found', 404);
   if (m.status === 'past' && m.expire_link) return fail('This meeting has ended.', 410);
 
+  if (m.host_id !== c.user.id && m.waiting_room) {
+    const { data: me } = await supabaseAdmin()
+      .from('meeting_participants')
+      .select('access_status')
+      .eq('meeting_id', id)
+      .or(`user_id.eq.${c.user.id},email.eq."${c.email.replace(/"/g, '')}"`)
+      .maybeSingle();
+    if ((me as { access_status?: string } | null)?.access_status !== 'admitted') {
+      return fail('Waiting for host admission.', 403);
+    }
+  }
+
   const roomName = `contextos-${m.id}`;
   const at = new AccessToken(apiKey, apiSecret, {
     identity: c.user.id,
@@ -580,6 +668,26 @@ async function livekitToken(c: Ctx, id: string) {
 
   const token = await at.toJwt();
   return ok({ configured: true, token, url, roomName } satisfies LiveKitTokenResult);
+}
+
+/** Host only: admits or denies a participant waiting in the waiting room. */
+async function admitParticipant(c: Ctx, id: string) {
+  const m = await getMeeting(c, id);
+  if (!m) return fail('Meeting not found', 404);
+  if (m.host_id !== c.user.id) return fail('Only the host can admit participants.', 403);
+
+  const { participantId, allow } = (await c.req.json()) as { participantId?: string; allow?: boolean };
+  if (!UUID.test(participantId ?? '')) return fail('Participant not found', 404);
+
+  const status = allow ? 'admitted' : 'denied';
+  check(
+    await supabaseAdmin()
+      .from('meeting_participants')
+      .update({ access_status: status })
+      .eq('id', participantId!)
+      .eq('meeting_id', id),
+  );
+  return ok({ ok: true });
 }
 
 /** Host only: ends the call, saves the notes and emails them to everyone on the list. */

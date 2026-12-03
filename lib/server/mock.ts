@@ -247,7 +247,7 @@ export async function handleMock(req: NextRequest, path: string[]) {
       if (a === 'meetings' && !b) return ok(meetings);
       if (a === 'meetings' && b && !c) {
         const meeting = meetings.find((m) => m.id === b);
-        return meeting ? ok({ meeting, participants }) : fail('Meeting not found', 404);
+        return meeting ? ok({ meeting, participants, isHost: true, accessStatus: 'admitted', waiting: [] }) : fail('Meeting not found', 404);
       }
       if (a === 'meetings' && b && c === 'live') return live(req);
       if (a === 'meetings' && b && c === 'recap') {
@@ -309,6 +309,7 @@ export async function handleMock(req: NextRequest, path: string[]) {
       }
       if (a === 'meetings' && b && c === 'chat') return ok({ ok: true }); // real: broadcast to the room
       if (a === 'meetings' && b && c === 'token') return ok({ configured: false });
+      if (a === 'meetings' && b && c === 'admit') return ok({ ok: true });
       if (a === 'meetings' && b && c === 'end') {
         const meeting = meetings.find((m) => m.id === b);
         if (meeting) {
