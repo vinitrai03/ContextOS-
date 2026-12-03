@@ -107,3 +107,7 @@ export type CreateTaskInput = {
   ownerEmail?: string;
   due?: string;
 };
+
+export type LiveKitTokenResult =
+  | { configured: false }
+  | { configured: true; token: string; url: string; roomName: string };

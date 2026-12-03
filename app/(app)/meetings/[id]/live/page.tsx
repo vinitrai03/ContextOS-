@@ -1,6 +1,7 @@
 'use client';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import VideoStage from '@/components/meetings/VideoStage';
 import { api } from '@/lib/api';
 import { useAsync } from '@/lib/useAsync';
 import type { LiveEvent } from '@/lib/types';
@@ -12,6 +13,7 @@ export default function LiveMeetingPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const { data, error } = useAsync(() => api.meeting(id), [id]);
+  const { data: lk } = useAsync(() => api.meetingToken(id), [id]);
 
   const [lines, setLines] = useState<Line[]>([]);
   const [points, setPoints] = useState<string[]>([]);
@@ -78,24 +80,34 @@ export default function LiveMeetingPage() {
       {error && <p className='err'>{error}</p>}
       <div className='stage'>
         <div>
-          {/* Replace this grid with your real video component (LiveKit, Daily, Jitsi, WebRTC...) */}
-          <div className='tiles'>
-            {(data?.participants ?? []).map((p) => (
-              <div key={p.id} className={`tile ${speaker === p.name ? 'sp' : ''}`}>
-                <div className='av'>{p.initials}</div>
-                <span>{p.name}</span>
+          {lk?.configured ? (
+            <>
+              <VideoStage token={lk.token} url={lk.url} ending={ending} onEnd={end} />
+              <p className='lb' style={{ textAlign: 'center', marginTop: 8 }}>
+                The AI emails the notes to everyone when you end it
+              </p>
+            </>
+          ) : (
+            <>
+              <div className='tiles'>
+                {(data?.participants ?? []).map((p) => (
+                  <div key={p.id} className={`tile ${speaker === p.name ? 'sp' : ''}`}>
+                    <div className='av'>{p.initials}</div>
+                    <span>{p.name}</span>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-          <div className='ctl'>
-            <button className='t' type='button' aria-pressed={on.mute} onClick={() => toggle('mute')}>Mute</button>
-            <button className='t' type='button' aria-pressed={on.video} onClick={() => toggle('video')}>Stop video</button>
-            <button className='t' type='button' aria-pressed={on.share} onClick={() => toggle('share')}>Share screen</button>
-            <button className='btn s' type='button' onClick={end} disabled={ending}>End meeting</button>
-            <span className='lb' style={{ width: '100%', textAlign: 'center', marginTop: 4 }}>
-              The AI emails the notes to everyone when you end it
-            </span>
-          </div>
+              <div className='ctl'>
+                <button className='t' type='button' aria-pressed={on.mute} onClick={() => toggle('mute')}>Mute</button>
+                <button className='t' type='button' aria-pressed={on.video} onClick={() => toggle('video')}>Stop video</button>
+                <button className='t' type='button' aria-pressed={on.share} onClick={() => toggle('share')}>Share screen</button>
+                <button className='btn s' type='button' onClick={end} disabled={ending}>End meeting</button>
+                <span className='lb' style={{ width: '100%', textAlign: 'center', marginTop: 4 }}>
+                  The AI emails the notes to everyone when you end it
+                </span>
+              </div>
+            </>
+          )}
         </div>
 
         <div className='ai'>

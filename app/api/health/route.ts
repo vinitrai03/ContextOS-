@@ -25,6 +25,11 @@ export async function GET() {
     }
   }
 
+  const livekit =
+    !!process.env.LIVEKIT_API_KEY &&
+    !!process.env.LIVEKIT_API_SECRET &&
+    !!(process.env.NEXT_PUBLIC_LIVEKIT_URL || process.env.LIVEKIT_URL);
+
   const healthy = database !== 'error';
   return NextResponse.json(
     {
@@ -34,6 +39,7 @@ export async function GET() {
         database,
         ai: isAIConfigured ? aiProvider : 'unconfigured',
         email: isEmailConfigured ? 'configured' : 'unconfigured',
+        video: livekit ? 'livekit' : 'unconfigured',
       },
       ...(dbError ? { error: dbError } : {}),
     },

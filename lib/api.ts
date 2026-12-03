@@ -6,6 +6,7 @@ import type {
   Dashboard,
   EmailDraft,
   KnowledgeAnswer,
+  LiveKitTokenResult,
   Meeting,
   MeetingDetail,
   Profile,
@@ -49,6 +50,7 @@ export const api = {
   // Meetings
   meetings: () => req<Meeting[]>('/meetings'),
   meeting: (id: string) => req<MeetingDetail>(`/meetings/${id}`),
+  meetingToken: (id: string) => req<LiveKitTokenResult>(`/meetings/${id}/token`, json('POST', {})),
   joinByCode: (code: string) => req<{ id: string }>('/meetings/join', json('POST', { code })),
   createMeeting: (input: CreateMeetingInput) =>
     req<CreateMeetingResult>('/meetings', json('POST', input)),

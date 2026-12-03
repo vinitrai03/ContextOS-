@@ -22,6 +22,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
+import { AccessToken } from 'livekit-server-sdk';
 import { supabaseAdmin, supabaseServer } from '@/lib/supabase/server';
 import { fillTemplate, isEmailConfigured, sendEmails, type OutgoingEmail } from './email';
 import { parseRecipients } from './mock';
@@ -35,6 +36,7 @@ import type {
   EmailDraft,
   KnowledgeAnswer,
   LiveEvent,
+  LiveKitTokenResult,
   Meeting,
   MeetingDetail,
   Participant,
@@ -227,6 +229,7 @@ export async function handleReal(req: NextRequest, path: string[]) {
     if (a === 'meetings' && b === 'join') return joinByCode(c);
     if (a === 'meetings' && b && d === 'chat') return chat(c, b);
     if (a === 'meetings' && b && d === 'end') return endMeeting(c, b);
+    if (a === 'meetings' && b && d === 'token') return livekitToken(c, b);
     if (a === 'tasks' && !b) return createTask(c);
     if (a === 'broadcast' && b === 'parse') return parse(c);
     if (a === 'broadcast' && b === 'draft') return draft(c);
@@ -529,6 +532,37 @@ async function chat(c: Ctx, id: string) {
   const { error } = await c.db.from('chat_messages').insert({ meeting_id: id, user_id: c.user.id, sender_name: c.name, text: clean });
   if (error) return fail(error.code === '42501' ? 'Join the meeting before chatting.' : error.message, 403);
   return ok({ ok: true });
+}
+
+async function livekitToken(c: Ctx, id: string) {
+  const apiKey = process.env.LIVEKIT_API_KEY ?? '';
+  const apiSecret = process.env.LIVEKIT_API_SECRET ?? '';
+  const url = process.env.NEXT_PUBLIC_LIVEKIT_URL ?? process.env.LIVEKIT_URL ?? '';
+  const placeholder = (v: string) => !v || /^your-/i.test(v);
+  if (placeholder(apiKey) || placeholder(apiSecret) || placeholder(url)) {
+    return ok({ configured: false } satisfies LiveKitTokenResult);
+  }
+
+  const m = await getMeeting(c, id);
+  if (!m) return fail('Meeting not found', 404);
+  if (m.status === 'past' && m.expire_link) return fail('This meeting has ended.', 410);
+
+  const roomName = `contextos-${m.id}`;
+  const at = new AccessToken(apiKey, apiSecret, {
+    identity: c.user.id,
+    name: c.name,
+    ttl: '4h',
+  });
+  at.addGrant({
+    roomJoin: true,
+    room: roomName,
+    canPublish: true,
+    canSubscribe: true,
+    canPublishData: true,
+  });
+
+  const token = await at.toJwt();
+  return ok({ configured: true, token, url, roomName } satisfies LiveKitTokenResult);
 }
 
 /** Host only: ends the call, saves the notes and emails them to everyone on the list. */
