@@ -1,8 +1,6 @@
 'use client';
-import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ShieldCheck } from 'lucide-react';
 import { supabaseBrowser } from '@/lib/supabase/client';
 
 const NAV = [
@@ -14,7 +12,6 @@ const NAV = [
 ];
 
 export default function Shell({ children }: { children: React.ReactNode }) {
-  const [aiNotesActive, setAiNotesActive] = useState(true);
   const path = usePathname();
   const router = useRouter();
   const active = (href: string) => (href === '/' ? path === '/' : path.startsWith(href));
@@ -29,27 +26,6 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className='ax'>
-      <aside className='ai-banner' aria-label='AI Notes Status'>
-        <div className='ai-banner-content'>
-          <span className='ai-banner-badge'>
-            <span className={`ai-banner-dot ${aiNotesActive ? '' : 'off'}`} />
-            {aiNotesActive ? 'AI Notes: ON' : 'AI Notes: PAUSED'}
-          </span>
-          <span className='ai-banner-text'>
-            <ShieldCheck size={14} aria-hidden='true' />
-            {aiNotesActive
-              ? 'Encrypted in Transit & At Rest • Row-Level Security Active'
-              : 'Real-time meeting notes & automatic transcription paused'}
-          </span>
-          <button
-            type='button'
-            className='ai-banner-toggle'
-            onClick={() => setAiNotesActive((prev) => !prev)}
-          >
-            {aiNotesActive ? 'Turn off' : 'Turn on'}
-          </button>
-        </div>
-      </aside>
       <header>
         <Link className='logo' href='/'>
           ContextOS.

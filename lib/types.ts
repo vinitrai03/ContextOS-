@@ -18,6 +18,7 @@ export type MeetingDetail = {
   isHost?: boolean;
   accessStatus?: 'admitted' | 'pending' | 'denied';
   waiting?: WaitingPerson[];
+  aiNotes?: boolean;
 };
 
 export type Task = {

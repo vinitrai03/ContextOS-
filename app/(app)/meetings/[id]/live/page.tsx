@@ -2,6 +2,7 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
+import { ShieldCheck } from 'lucide-react';
 import VideoStage from '@/components/meetings/VideoStage';
 import { api } from '@/lib/api';
 import { useAsync } from '@/lib/useAsync';
@@ -24,8 +25,11 @@ export default function LiveMeetingPage() {
   const [msg, setMsg] = useState('');
   const [on, setOn] = useState({ mute: false, video: false, share: false });
   const [ending, setEnding] = useState(false);
+  const [notesBusy, setNotesBusy] = useState(false);
   const trRef = useRef<HTMLDivElement>(null);
   const chatRef = useRef<HTMLDivElement>(null);
+
+  const aiNotesActive = data?.aiNotes ?? true;
 
   const status = data?.accessStatus ?? 'admitted';
   const admitted = Boolean(data) && status === 'admitted';
@@ -156,6 +160,21 @@ export default function LiveMeetingPage() {
     );
   }
 
+  const toggleAiNotes = async () => {
+    if (!data?.isHost || notesBusy) return;
+    const next = !aiNotesActive;
+    setNotesBusy(true);
+    setData((d) => d && { ...d, aiNotes: next });
+    try {
+      const res = await api.setAiNotes(id, next);
+      setData((d) => d && { ...d, aiNotes: res.aiNotes });
+    } catch {
+      setData((d) => d && { ...d, aiNotes: !next });
+    } finally {
+      setNotesBusy(false);
+    }
+  };
+
   const waiting = data?.waiting ?? [];
 
   return (
@@ -164,6 +183,30 @@ export default function LiveMeetingPage() {
         <span className='tag live'>Live</span> &nbsp;{data?.meeting.title ?? ''}
       </div>
       {error && <p className='err'>{error}</p>}
+
+      <aside
+        className='ai-banner'
+        aria-label='AI Notes Status'
+        style={{ border: '1px solid var(--line)', borderRadius: 14, marginBottom: 16 }}
+      >
+        <div className='ai-banner-content'>
+          <span className='ai-banner-badge'>
+            <span className={`ai-banner-dot ${aiNotesActive ? '' : 'off'}`} />
+            {aiNotesActive ? 'AI Notes: ON' : 'AI Notes: PAUSED'}
+          </span>
+          <span className='ai-banner-text'>
+            <ShieldCheck size={14} aria-hidden='true' />
+            {aiNotesActive
+              ? 'Encrypted in Transit & At Rest • Row-Level Security Active'
+              : 'AI note-taking & post-meeting summary paused for this call'}
+          </span>
+          {data?.isHost && (
+            <button type='button' className='ai-banner-toggle' onClick={toggleAiNotes} disabled={notesBusy}>
+              {notesBusy ? 'Saving…' : aiNotesActive ? 'Turn off' : 'Turn on'}
+            </button>
+          )}
+        </div>
+      </aside>
 
       {data?.isHost && waiting.length > 0 && (
         <div className='card' style={{ marginBottom: 20, borderColor: 'var(--fg)' }} role='region' aria-label='Waiting room requests'>

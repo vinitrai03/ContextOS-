@@ -261,6 +261,7 @@ export async function handleReal(req: NextRequest, path: string[]) {
     if (a === 'broadcast' && b === 'send') return sendBroadcast(c);
     if (a === 'knowledge' && b === 'ask') return ask(c);
   }
+  if (method === 'PATCH' && a === 'meetings' && b && d === 'notes') return setAiNotes(c, b);
   if (method === 'PATCH' && a === 'tasks' && b) return setTaskDone(c, b);
   if (method === 'PATCH' && a === 'profile' && !b) return updateProfile(c);
   if (method === 'DELETE' && a === 'tasks' && b) return deleteTask(c, b);
@@ -542,6 +543,7 @@ async function meetingDetail(c: Ctx, id: string) {
     isHost,
     accessStatus: myStatus,
     waiting,
+    aiNotes: m.automation?.notes !== false,
   };
   return ok(data);
 }
@@ -625,6 +627,23 @@ async function chat(c: Ctx, id: string) {
   const { error } = await c.db.from('chat_messages').insert({ meeting_id: id, user_id: c.user.id, sender_name: c.name, text: clean });
   if (error) return fail(error.code === '42501' ? 'Join the meeting before chatting.' : error.message, 403);
   return ok({ ok: true });
+}
+
+/** Host only: turns AI notes on or off for the meeting. */
+async function setAiNotes(c: Ctx, id: string) {
+  const m = await getMeeting(c, id);
+  if (!m) return fail('Meeting not found', 404);
+  if (m.host_id !== c.user.id) return fail('Only the host can change AI notes settings.', 403);
+
+  const { enabled } = (await c.req.json()) as { enabled?: boolean };
+  const next = Boolean(enabled);
+  check(
+    await c.db
+      .from('meetings')
+      .update({ automation: { ...(m.automation ?? {}), notes: next } })
+      .eq('id', id),
+  );
+  return ok({ aiNotes: next });
 }
 
 async function livekitToken(c: Ctx, id: string) {

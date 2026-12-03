@@ -55,6 +55,8 @@ export const api = {
     req<{ ok: true }>(`/meetings/${id}/admit`, json('POST', { participantId, allow })),
   admitAll: (id: string, allow: boolean) =>
     req<{ ok: true }>(`/meetings/${id}/admit`, json('POST', { all: true, allow })),
+  setAiNotes: (id: string, enabled: boolean) =>
+    req<{ aiNotes: boolean }>(`/meetings/${id}/notes`, json('PATCH', { enabled })),
   joinByCode: (code: string) => req<{ id: string }>('/meetings/join', json('POST', { code })),
   createMeeting: (input: CreateMeetingInput) =>
     req<CreateMeetingResult>('/meetings', json('POST', input)),
