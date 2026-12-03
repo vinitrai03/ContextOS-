@@ -97,6 +97,14 @@ export type Profile = {
   fullName: string;
   role: string;
   initials: string;
+  avatarUrl?: string | null;
+  provider?: string;
+  stats?: {
+    meetingsHosted: number;
+    meetingsAttended: number;
+    tasksDone: number;
+    tasksOpen: number;
+  };
 };
 
 export type BroadcastLog = {

@@ -97,5 +97,6 @@ export const api = {
 
   // Profile
   profile: () => req<Profile>('/profile'),
-  updateProfile: (input: { fullName: string; role: string }) => req<Profile>('/profile', json('PATCH', input)),
+  updateProfile: (input: { fullName: string; role: string; avatarUrl?: string | null }) =>
+    req<Profile>('/profile', json('PATCH', input)),
 };

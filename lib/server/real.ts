@@ -1183,44 +1183,89 @@ async function createDecision(c: Ctx) {
 }
 
 // ---------- profile ----------
+async function profileStats(c: Ctx) {
+  const [hosted, attended, doneTasks, openTasks] = await Promise.all([
+    c.db.from('meetings').select('id', { count: 'exact', head: true }).eq('host_id', c.user.id),
+    c.db.from('meeting_participants').select('id', { count: 'exact', head: true }).eq('user_id', c.user.id).eq('attended', true),
+    c.db.from('tasks').select('id', { count: 'exact', head: true }).eq('owner_email', c.email).eq('done', true),
+    c.db.from('tasks').select('id', { count: 'exact', head: true }).eq('owner_email', c.email).eq('done', false),
+  ]);
+  return {
+    meetingsHosted: hosted.count ?? 0,
+    meetingsAttended: attended.count ?? 0,
+    tasksDone: doneTasks.count ?? 0,
+    tasksOpen: openTasks.count ?? 0,
+  };
+}
+
 async function getProfile(c: Ctx) {
-  const row = check(
-    await c.db.from('profiles').select('email,full_name,role,initials').eq('id', c.user.id).single(),
-  ) as { email: string; full_name: string; role: string; initials: string };
+  const [row, stats] = await Promise.all([
+    c.db.from('profiles').select('email,full_name,role,initials,avatar_url').eq('id', c.user.id).single(),
+    profileStats(c),
+  ]);
+  const p = check(row) as { email: string; full_name: string; role: string; initials: string; avatar_url: string | null };
   const data: Profile = {
-    email: row.email,
-    fullName: row.full_name,
-    role: row.role,
-    initials: row.initials,
+    email: p.email,
+    fullName: p.full_name,
+    role: p.role,
+    initials: p.initials,
+    avatarUrl: p.avatar_url,
+    provider: (c.user.app_metadata?.provider as string | undefined) || 'email',
+    stats,
   };
   return ok(data);
 }
 
 async function updateProfile(c: Ctx) {
-  const { fullName, role } = (await c.req.json()) as { fullName?: string; role?: string };
+  const { fullName, role, avatarUrl } = (await c.req.json()) as {
+    fullName?: string;
+    role?: string;
+    avatarUrl?: string | null;
+  };
   const cleanName = (fullName ?? '').trim().slice(0, 120);
   const cleanRole = (role ?? '').trim().slice(0, 120);
   if (!cleanName) return fail('Name cannot be empty.');
 
-  const row = check(
-    await c.db
+  const updates: Record<string, unknown> = {
+    full_name: cleanName,
+    initials: initialsOf(cleanName),
+    role: cleanRole || 'member',
+    updated_at: new Date().toISOString(),
+  };
+
+  if (avatarUrl !== undefined) {
+    if (avatarUrl === null || avatarUrl === '') {
+      updates.avatar_url = null;
+    } else if (
+      typeof avatarUrl === 'string' &&
+      avatarUrl.length <= 250_000 &&
+      (/^(https:\/\/|data:image\/(png|jpeg|jpg|webp);base64,)/i.test(avatarUrl))
+    ) {
+      updates.avatar_url = avatarUrl;
+    } else {
+      return fail('Invalid profile photo format or size.');
+    }
+  }
+
+  const [row, stats] = await Promise.all([
+    c.db
       .from('profiles')
-      .update({
-        full_name: cleanName,
-        initials: initialsOf(cleanName),
-        role: cleanRole || 'member',
-        updated_at: new Date().toISOString(),
-      })
+      .update(updates)
       .eq('id', c.user.id)
-      .select('email,full_name,role,initials')
+      .select('email,full_name,role,initials,avatar_url')
       .single(),
-  ) as { email: string; full_name: string; role: string; initials: string };
+    profileStats(c),
+  ]);
+  const p = check(row) as { email: string; full_name: string; role: string; initials: string; avatar_url: string | null };
 
   const data: Profile = {
-    email: row.email,
-    fullName: row.full_name,
-    role: row.role,
-    initials: row.initials,
+    email: p.email,
+    fullName: p.full_name,
+    role: p.role,
+    initials: p.initials,
+    avatarUrl: p.avatar_url,
+    provider: (c.user.app_metadata?.provider as string | undefined) || 'email',
+    stats,
   };
   return ok(data);
 }

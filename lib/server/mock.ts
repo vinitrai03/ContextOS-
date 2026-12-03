@@ -71,6 +71,9 @@ const mockProfile = {
   fullName: 'You',
   role: 'Placement cell',
   initials: 'ME',
+  avatarUrl: null as string | null,
+  provider: 'email',
+  stats: { meetingsHosted: 2, meetingsAttended: 4, tasksDone: 3, tasksOpen: 2 },
 };
 
 const sample: Recipient[] = [
@@ -399,9 +402,14 @@ export async function handleMock(req: NextRequest, path: string[]) {
       return ok(task);
     }
     if (method === 'PATCH' && a === 'profile') {
-      const { fullName, role } = (await req.json()) as { fullName?: string; role?: string };
+      const { fullName, role, avatarUrl } = (await req.json()) as {
+        fullName?: string;
+        role?: string;
+        avatarUrl?: string | null;
+      };
       if (fullName?.trim()) mockProfile.fullName = fullName.trim();
       if (role !== undefined) mockProfile.role = role.trim() || 'member';
+      if (avatarUrl !== undefined) mockProfile.avatarUrl = avatarUrl;
       return ok(mockProfile);
     }
     if (method === 'DELETE' && a === 'tasks' && b) {
