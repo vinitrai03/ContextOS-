@@ -13,7 +13,7 @@ export default function BroadcastPage() {
     'Tell all students about the Infosys placement drive on 12 November in the main auditorium. Ask them to confirm by Friday and send resumes to the placement cell by Thursday.'
   );
   const [draft, setDraft] = useState<EmailDraft | null>(null);
-  const [when, setWhen] = useState<'now' | 'later'>('now');
+  const [sendWhen, setSendWhen] = useState<'now' | 'later'>('now');
   const [scheduledAt, setScheduledAt] = useState('');
   const [state, setState] = useState<'idle' | 'drafting' | 'sending' | 'sent' | 'scheduled'>('idle');
   const [error, setError] = useState('');
@@ -50,12 +50,12 @@ export default function BroadcastPage() {
 
   const send = async () => {
     if (!draft) return;
-    if (when === 'later' && !scheduledAt) {
+    if (sendWhen === 'later' && !scheduledAt) {
       setError('Pick a date and time to schedule this broadcast.');
       return;
     }
     setState('sending');
-    const res = await run(() => api.sendBroadcast(draft, recipients, when === 'later' ? scheduledAt : undefined));
+    const res = await run(() => api.sendBroadcast(draft, recipients, sendWhen === 'later' ? scheduledAt : undefined));
     if (res) {
       setSentCount(res.scheduled ? recipients.length : res.sent);
       setState(res.scheduled ? 'scheduled' : 'sent');
@@ -162,14 +162,14 @@ export default function BroadcastPage() {
               <p className='lb' style={{ margin: '12px 0 0' }}>Each student gets their own name in the email.</p>
               <div className='lb' style={{ marginTop: 14 }}>When</div>
               <div className='seg'>
-                <button type='button' aria-pressed={when === 'now'} onClick={() => setWhen('now')} disabled={state === 'sending' || state === 'sent' || state === 'scheduled'}>
+                <button type='button' aria-pressed={sendWhen === 'now'} onClick={() => setSendWhen('now')} disabled={state === 'sending' || state === 'sent' || state === 'scheduled'}>
                   Send now
                 </button>
-                <button type='button' aria-pressed={when === 'later'} onClick={() => setWhen('later')} disabled={state === 'sending' || state === 'sent' || state === 'scheduled'}>
+                <button type='button' aria-pressed={sendWhen === 'later'} onClick={() => setSendWhen('later')} disabled={state === 'sending' || state === 'sent' || state === 'scheduled'}>
                   Schedule
                 </button>
               </div>
-              {when === 'later' && (
+              {sendWhen === 'later' && (
                 <input
                   className='in'
                   type='datetime-local'
@@ -188,8 +188,8 @@ export default function BroadcastPage() {
           <p style={{ margin: 0 }}>
             <button className='btn' type='button' onClick={send} disabled={!draft || state === 'sending' || state === 'sent' || state === 'scheduled'}>
               {state === 'sending'
-                ? when === 'later' ? 'Scheduling…' : 'Sending…'
-                : when === 'later' ? 'Schedule broadcast' : 'Send to everyone'}
+                ? sendWhen === 'later' ? 'Scheduling…' : 'Sending…'
+                : sendWhen === 'later' ? 'Schedule broadcast' : 'Send to everyone'}
             </button>
           </p>
           {state === 'sent' && <p style={{ margin: '12px 0 0' }}><b>All {sentCount} emails sent.</b></p>}
