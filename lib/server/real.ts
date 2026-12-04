@@ -45,6 +45,7 @@ import type {
   Recap,
   RecentDecision,
   Recipient,
+  RsvpStatus,
   SendResult,
   Task,
   WaitingPerson,
@@ -258,6 +259,7 @@ export async function handleReal(req: NextRequest, path: string[]) {
     if (a === 'meetings' && b && d === 'end') return endMeeting(c, b);
     if (a === 'meetings' && b && d === 'token') return livekitToken(c, b);
     if (a === 'meetings' && b && d === 'admit') return admitParticipant(c, b);
+    if (a === 'meetings' && b && d === 'rsvp') return setRsvp(c, b);
     if (a === 'tasks' && !b) return createTask(c);
     if (a === 'broadcast' && b === 'parse') return parse(c);
     if (a === 'broadcast' && b === 'draft') return draft(c);
@@ -312,15 +314,41 @@ async function dashboard(c: Ctx) {
 async function listMeetings(c: Ctx) {
   const ids = await myMeetingIds(c);
   if (!ids.length) return ok([]);
-  const rows = check(await c.db.from('meetings').select('*').in('id', ids)) as MeetingRow[];
-  const ready = await notesReadySet(c, ids);
+  const [rowsRes, partRes, ready] = await Promise.all([
+    c.db.from('meetings').select('*').in('id', ids),
+    supabaseAdmin()
+      .from('meeting_participants')
+      .select('meeting_id,user_id,email,rsvp')
+      .in('meeting_id', ids),
+    notesReadySet(c, ids),
+  ]);
+  const rows = check(rowsRes) as MeetingRow[];
+  const parts = (check(partRes) as { meeting_id: string; user_id: string | null; email: string; rsvp: RsvpStatus }[]) ?? [];
+
   const rank = { live: 0, upcoming: 1, past: 2 } as const;
   rows.sort((x, y) => {
     if (x.status !== y.status) return rank[x.status] - rank[y.status];
     const dt = new Date(x.starts_at).getTime() - new Date(y.starts_at).getTime();
     return x.status === 'past' ? -dt : dt; // past: newest first
   });
-  return ok(rows.map((m) => toMeeting(m, ready.has(m.id))));
+
+  return ok(
+    rows.map((m) => {
+      const mParts = parts.filter((p) => p.meeting_id === m.id);
+      const mine = mParts.find((p) => p.user_id === c.user.id || p.email === c.email);
+      const counts = {
+        yes: mParts.filter((p) => p.rsvp === 'yes').length,
+        no: mParts.filter((p) => p.rsvp === 'no').length,
+        pending: mParts.filter((p) => p.rsvp === 'pending').length,
+      };
+      return {
+        ...toMeeting(m, ready.has(m.id)),
+        repliesEnabled: m.automation?.replies !== false,
+        myRsvp: mine?.rsvp ?? (m.host_id === c.user.id ? 'yes' : 'pending'),
+        rsvp: counts,
+      } satisfies Meeting;
+    }),
+  );
 }
 
 async function createMeeting(c: Ctx) {
@@ -388,6 +416,7 @@ async function createMeeting(c: Ctx) {
       initials: initialsOf(c.name),
       role: 'host',
       access_status: 'admitted',
+      rsvp: 'yes',
     },
     ...invitees.slice(0, 500).map((e) => {
       const n = nameFromEmail(e);
@@ -399,6 +428,7 @@ async function createMeeting(c: Ctx) {
         initials: initialsOf(n),
         role: 'attendee',
         access_status: meeting!.waiting_room ? 'pending' : 'admitted',
+        rsvp: 'pending',
       };
     }),
   ];
@@ -438,10 +468,11 @@ async function createMeeting(c: Ctx) {
     if (isEmailConfigured) {
       const when = startsAt.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
       const subject = `Invitation: ${title}`;
+      const rsvpLine = input.automation?.replies ? `\nConfirm your attendance: ${c.req.nextUrl.origin}/meetings` : '';
       const mails: OutgoingEmail[] = invitees.map((to) => ({
         to,
         subject,
-        text: `Hi ${nameFromEmail(to)},\n\n${c.name} invited you to "${title}" on ${when}.\n\nJoin here: ${joinUrl}\nMeeting code: ${meeting!.code}\n\nSent with ContextOS`,
+        text: `Hi ${nameFromEmail(to)},\n\n${c.name} invited you to "${title}" on ${when}.\n\nJoin here: ${joinUrl}\nMeeting code: ${meeting!.code}${rsvpLine}\n\nSent with ContextOS`,
       }));
       const results = await sendEmails(mails);
       await logEmails('invitation', meeting.id, c.user.id, subject, results);
@@ -453,6 +484,7 @@ async function createMeeting(c: Ctx) {
       steps.push('Invitations saved; they will be emailed once email is set up');
     }
   }
+  if (input.automation?.replies) steps.push('Replies are being collected automatically');
   if (input.automation?.notes) steps.push('Notes will be saved while the meeting runs');
 
   const result: CreateMeetingResult = { meeting: toMeeting(meeting), joinUrl, invited, steps };
@@ -649,6 +681,56 @@ async function chat(c: Ctx, id: string) {
   const { error } = await c.db.from('chat_messages').insert({ meeting_id: id, user_id: c.user.id, sender_name: c.name, text: clean });
   if (error) return fail(error.code === '42501' ? 'Join the meeting before chatting.' : error.message, 403);
   return ok({ ok: true });
+}
+
+/** Records whether the signed-in user can attend a meeting (yes / no). */
+async function setRsvp(c: Ctx, id: string) {
+  const m = await getMeeting(c, id);
+  if (!m) return fail('Meeting not found', 404);
+  if (m.status === 'past') return fail('This meeting has already ended.', 400);
+
+  const { rsvp } = (await c.req.json()) as { rsvp?: string };
+  if (rsvp !== 'yes' && rsvp !== 'no') return fail('Reply must be "yes" or "no".');
+
+  const admin = supabaseAdmin();
+  const { data: existing } = await admin
+    .from('meeting_participants')
+    .select('id')
+    .eq('meeting_id', id)
+    .or(`user_id.eq.${c.user.id},email.eq."${c.email.replace(/"/g, '')}"`)
+    .maybeSingle();
+
+  if (existing) {
+    check(
+      await admin
+        .from('meeting_participants')
+        .update({ rsvp, user_id: c.user.id })
+        .eq('id', (existing as { id: string }).id),
+    );
+  } else {
+    check(
+      await admin.from('meeting_participants').insert({
+        meeting_id: id,
+        user_id: c.user.id,
+        email: c.email,
+        name: c.name,
+        initials: initialsOf(c.name),
+        role: 'attendee',
+        rsvp,
+        access_status: m.waiting_room ? 'pending' : 'admitted',
+      }),
+    );
+  }
+
+  const all = check(await admin.from('meeting_participants').select('rsvp').eq('meeting_id', id)) as { rsvp: RsvpStatus }[];
+  return ok({
+    rsvp,
+    counts: {
+      yes: all.filter((p) => p.rsvp === 'yes').length,
+      no: all.filter((p) => p.rsvp === 'no').length,
+      pending: all.filter((p) => p.rsvp === 'pending').length,
+    },
+  });
 }
 
 /** Host only: turns AI notes on or off for the meeting. */

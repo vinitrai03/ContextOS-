@@ -1,4 +1,5 @@
 export type MeetingStatus = 'live' | 'upcoming' | 'past';
+export type RsvpStatus = 'pending' | 'yes' | 'no';
 
 export type Meeting = {
   id: string;
@@ -8,6 +9,9 @@ export type Meeting = {
   attendees: number;
   code: string;
   notesReady?: boolean;
+  repliesEnabled?: boolean;
+  myRsvp?: RsvpStatus;
+  rsvp?: { yes: number; no: number; pending: number };
 };
 
 export type Participant = { id: string; name: string; initials: string };

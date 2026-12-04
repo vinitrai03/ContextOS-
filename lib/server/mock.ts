@@ -313,6 +313,15 @@ export async function handleMock(req: NextRequest, path: string[]) {
       if (a === 'meetings' && b && c === 'chat') return ok({ ok: true }); // real: broadcast to the room
       if (a === 'meetings' && b && c === 'token') return ok({ configured: false });
       if (a === 'meetings' && b && c === 'admit') return ok({ ok: true });
+      if (a === 'meetings' && b && c === 'rsvp') {
+        const { rsvp } = (await req.json()) as { rsvp?: 'yes' | 'no' };
+        const meeting = meetings.find((m) => m.id === b);
+        if (meeting && (rsvp === 'yes' || rsvp === 'no')) {
+          meeting.myRsvp = rsvp;
+          meeting.rsvp = meeting.rsvp ?? { yes: 1, no: 0, pending: 2 };
+        }
+        return ok({ rsvp: rsvp ?? 'yes', counts: meeting?.rsvp ?? { yes: 1, no: 0, pending: 0 } });
+      }
       if (a === 'meetings' && b && c === 'end') {
         const meeting = meetings.find((m) => m.id === b);
         if (meeting) {
