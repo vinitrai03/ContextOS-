@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase/server';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
-import { isEmailConfigured, sendEmails, type OutgoingEmail } from '@/lib/server/email';
+import { fillTemplate, isEmailConfigured, sendEmails, type OutgoingEmail } from '@/lib/server/email';
+import type { Recipient } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -112,5 +113,54 @@ export async function GET(req: NextRequest) {
     await db.from('tasks').update({ reminded_at: new Date().toISOString(), reminded_text: `Reminder emailed ${today}` }).in('id', remindedTasks);
   }
 
-  return NextResponse.json({ sent: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, ...summary });
+  // 3. Due scheduled broadcasts
+  let scheduledSent = 0;
+  const { data: dueBroadcasts } = await db
+    .from('broadcasts')
+    .select('id,subject,body,recipients,created_by')
+    .eq('status', 'scheduled')
+    .lte('scheduled_at', new Date(now).toISOString())
+    .limit(20);
+
+  for (const bc of (dueBroadcasts ?? []) as {
+    id: string;
+    subject: string;
+    body: string;
+    recipients: Recipient[];
+    created_by: string | null;
+  }[]) {
+    const list = (bc.recipients ?? []).filter((r) => /\S+@\S+\.\S+/.test(r.email ?? ''));
+    if (!list.length) continue;
+    const bcResults = await sendEmails(
+      list.map((r) => {
+        const vars: Record<string, string> = { name: (r.name || r.email.split('@')[0]).split(' ')[0] };
+        for (const [k, v] of Object.entries(r.extra ?? {})) vars[k.toLowerCase()] = v;
+        return { to: r.email.trim(), subject: fillTemplate(bc.subject, vars), text: fillTemplate(bc.body, vars) };
+      }),
+    );
+    await db.from('email_log').insert(
+      bcResults.map((r) => ({
+        kind: 'broadcast',
+        ref_id: bc.id,
+        to_email: r.to,
+        subject: bc.subject,
+        status: r.ok ? 'sent' : 'failed',
+        error: r.error ?? null,
+        created_by: bc.created_by,
+      })),
+    );
+    const okCount = bcResults.filter((r) => r.ok).length;
+    scheduledSent += okCount;
+    await db
+      .from('broadcasts')
+      .update({ recipients_count: okCount, status: okCount ? 'sent' : 'draft', sent_at: new Date().toISOString() })
+      .eq('id', bc.id);
+  }
+
+  return NextResponse.json({
+    sent: results.filter((r) => r.ok).length + scheduledSent,
+    failed: results.filter((r) => !r.ok).length,
+    scheduledBroadcasts: (dueBroadcasts ?? []).length,
+    ...summary,
+  });
 }

@@ -344,7 +344,12 @@ export async function handleMock(req: NextRequest, path: string[]) {
         return ok(draft);
       }
       if (a === 'broadcast' && b === 'send') {
-        const { recipients } = (await req.json()) as { draft: EmailDraft; recipients: Recipient[] };
+        const { recipients, scheduledAt } = (await req.json()) as {
+          draft: EmailDraft;
+          recipients: Recipient[];
+          scheduledAt?: string;
+        };
+        if (scheduledAt) return ok({ sent: 0, failed: 0, scheduled: true, scheduledAt });
         return ok({ sent: recipients.length, failed: 0 }); // real: send one email per recipient via Gmail API / SMTP
       }
       if (a === 'tasks' && !b) {

@@ -89,8 +89,8 @@ export const api = {
   },
   draftEmail: (instruction: string, recipients: Recipient[]) =>
     req<EmailDraft>('/broadcast/draft', json('POST', { instruction, recipients })),
-  sendBroadcast: (draft: EmailDraft, recipients: Recipient[]) =>
-    req<SendResult>('/broadcast/send', json('POST', { draft, recipients })),
+  sendBroadcast: (draft: EmailDraft, recipients: Recipient[], scheduledAt?: string) =>
+    req<SendResult>('/broadcast/send', json('POST', { draft, recipients, scheduledAt })),
 
   // Knowledge
   suggestions: () => req<string[]>('/knowledge/suggestions'),

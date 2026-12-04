@@ -1099,12 +1099,37 @@ async function sendBroadcast(c: Ctx) {
   if (isRateLimited(c.user.id, 'sendBroadcast', 5, 60_000)) {
     return fail('Too many broadcast sends. Please wait a minute.', 429);
   }
-  const { draft, recipients } = (await c.req.json()) as { draft?: EmailDraft; recipients?: Recipient[] };
+  const { draft, recipients, scheduledAt } = (await c.req.json()) as {
+    draft?: EmailDraft;
+    recipients?: Recipient[];
+    scheduledAt?: string;
+  };
   if (!draft?.subject?.trim() || !draft.body?.trim()) return fail('The email needs a subject and a message.');
   const list = (recipients ?? []).filter((r) => /\S+@\S+\.\S+/.test(r.email ?? ''));
   if (!list.length) return fail('There is nobody to send to.');
   if (list.length > 2000) return fail('Send to at most 2,000 people at a time.');
   if (!isEmailConfigured) return fail('Email is not set up yet. Add EMAIL_USER and EMAIL_PASS to .env.local.', 503);
+
+  if (scheduledAt) {
+    const when = new Date(scheduledAt);
+    if (Number.isNaN(when.getTime()) || when.getTime() <= Date.now()) {
+      return fail('Pick a valid future date and time to schedule this broadcast.');
+    }
+    check(
+      await c.db.from('broadcasts').insert({
+        title: draft.subject.slice(0, 200),
+        subject: draft.subject,
+        body: draft.body,
+        audience: `${list.length} recipients`,
+        recipients_count: list.length,
+        recipients: list,
+        status: 'scheduled',
+        scheduled_at: when.toISOString(),
+        created_by: c.user.id,
+      }),
+    );
+    return ok({ sent: 0, failed: 0, scheduled: true, scheduledAt: when.toISOString() } satisfies SendResult);
+  }
 
   const bc = check(
     await c.db

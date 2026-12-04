@@ -13,7 +13,9 @@ export default function BroadcastPage() {
     'Tell all students about the Infosys placement drive on 12 November in the main auditorium. Ask them to confirm by Friday and send resumes to the placement cell by Thursday.'
   );
   const [draft, setDraft] = useState<EmailDraft | null>(null);
-  const [state, setState] = useState<'idle' | 'drafting' | 'sending' | 'sent'>('idle');
+  const [when, setWhen] = useState<'now' | 'later'>('now');
+  const [scheduledAt, setScheduledAt] = useState('');
+  const [state, setState] = useState<'idle' | 'drafting' | 'sending' | 'sent' | 'scheduled'>('idle');
   const [error, setError] = useState('');
   const [sentCount, setSentCount] = useState(0);
 
@@ -48,11 +50,15 @@ export default function BroadcastPage() {
 
   const send = async () => {
     if (!draft) return;
+    if (when === 'later' && !scheduledAt) {
+      setError('Pick a date and time to schedule this broadcast.');
+      return;
+    }
     setState('sending');
-    const res = await run(() => api.sendBroadcast(draft, recipients));
+    const res = await run(() => api.sendBroadcast(draft, recipients, when === 'later' ? scheduledAt : undefined));
     if (res) {
-      setSentCount(res.sent);
-      setState('sent');
+      setSentCount(res.scheduled ? recipients.length : res.sent);
+      setState(res.scheduled ? 'scheduled' : 'sent');
       api.broadcastLogs().then(setLogs).catch(() => {});
     }
   };
@@ -154,17 +160,44 @@ export default function BroadcastPage() {
                 </details>
               )}
               <p className='lb' style={{ margin: '12px 0 0' }}>Each student gets their own name in the email.</p>
+              <div className='lb' style={{ marginTop: 14 }}>When</div>
+              <div className='seg'>
+                <button type='button' aria-pressed={when === 'now'} onClick={() => setWhen('now')} disabled={state === 'sending' || state === 'sent' || state === 'scheduled'}>
+                  Send now
+                </button>
+                <button type='button' aria-pressed={when === 'later'} onClick={() => setWhen('later')} disabled={state === 'sending' || state === 'sent' || state === 'scheduled'}>
+                  Schedule
+                </button>
+              </div>
+              {when === 'later' && (
+                <input
+                  className='in'
+                  type='datetime-local'
+                  value={scheduledAt}
+                  onChange={(e) => setScheduledAt(e.target.value)}
+                  disabled={state === 'sending' || state === 'sent' || state === 'scheduled'}
+                  aria-label='Schedule date and time'
+                  style={{ marginBottom: 6 }}
+                />
+              )}
             </>
           ) : (
             <div className='mail'><span className='empty'>The email preview will appear here.</span></div>
           )}
-          <div className='bar'><i style={{ width: state === 'sent' ? '100%' : state === 'sending' ? '60%' : '0%' }} /></div>
+          <div className='bar'><i style={{ width: state === 'sent' || state === 'scheduled' ? '100%' : state === 'sending' ? '60%' : '0%' }} /></div>
           <p style={{ margin: 0 }}>
-            <button className='btn' type='button' onClick={send} disabled={!draft || state === 'sending' || state === 'sent'}>
-              {state === 'sending' ? 'Sending…' : 'Send to everyone'}
+            <button className='btn' type='button' onClick={send} disabled={!draft || state === 'sending' || state === 'sent' || state === 'scheduled'}>
+              {state === 'sending'
+                ? when === 'later' ? 'Scheduling…' : 'Sending…'
+                : when === 'later' ? 'Schedule broadcast' : 'Send to everyone'}
             </button>
           </p>
           {state === 'sent' && <p style={{ margin: '12px 0 0' }}><b>All {sentCount} emails sent.</b></p>}
+          {state === 'scheduled' && (
+            <p style={{ margin: '12px 0 0' }}>
+              <b>Scheduled for {sentCount} recipients.</b>
+            </p>
+          )}
         </div>
       </div>
 
