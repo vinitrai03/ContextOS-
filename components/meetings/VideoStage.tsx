@@ -1,15 +1,15 @@
 'use client';
-import { memo, useCallback, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import {
   isTrackReference,
-  LiveKitRoom,
   RoomAudioRenderer,
+  RoomContext,
   useConnectionState,
   useLocalParticipant,
   useTracks,
   VideoTrack,
 } from '@livekit/components-react';
-import { ConnectionState, DisconnectReason, Track } from 'livekit-client';
+import { ConnectionState, DisconnectReason, Room, RoomEvent, Track } from 'livekit-client';
 import { Mic, MicOff, MonitorUp, Video, VideoOff } from 'lucide-react';
 
 function initialsOf(name: string) {
@@ -20,9 +20,15 @@ function initialsOf(name: string) {
 }
 
 function RoomStage({
+  stageNote,
+  connError,
+  onRetry,
   ending,
   onEnd,
 }: {
+  stageNote: string;
+  connError: string;
+  onRetry: () => void;
   ending: boolean;
   onEnd: () => void;
 }) {
@@ -111,7 +117,11 @@ function RoomStage({
         <RoomAudioRenderer />
       </div>
 
-      {mediaError && <p className='err' style={{ textAlign: 'center', marginTop: 10 }}>{mediaError}</p>}
+      {(mediaError || connError) && (
+        <p className='err' style={{ textAlign: 'center', marginTop: 10 }}>
+          {mediaError || connError}
+        </p>
+      )}
 
       <div className='ctl'>
         <button className='t' type='button' aria-pressed={isMicrophoneEnabled} onClick={toggleMic} disabled={!connected}>
@@ -132,7 +142,19 @@ function RoomStage({
       </div>
 
       <p className='lb' style={{ textAlign: 'center', marginTop: 8 }}>
-        {connected ? 'Video connected' : `Video: ${connState}…`}
+        {connected ? 'Video connected' : stageNote || `Video: ${connState}…`}
+        {!connected && (
+          <>
+            {' · '}
+            <button
+              type='button'
+              onClick={onRetry}
+              style={{ background: 'none', border: 0, padding: 0, textDecoration: 'underline', cursor: 'pointer', font: 'inherit', color: 'inherit' }}
+            >
+              Retry
+            </button>
+          </>
+        )}
       </p>
     </>
   );
@@ -149,32 +171,74 @@ const VideoStage = memo(function VideoStage({
   ending: boolean;
   onEnd: () => void;
 }) {
+  const [room] = useState(() => new Room({ adaptiveStream: true, dynacast: true }));
+  const [stageNote, setStageNote] = useState('Connecting signal…');
   const [connError, setConnError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [useRelay, setUseRelay] = useState(false);
 
-  const handleConnected = useCallback(() => setConnError(''), []);
-  const handleError = useCallback((err: Error) => setConnError(err.message), []);
-  const handleDisconnected = useCallback((reason?: DisconnectReason) => {
-    if (reason && reason !== DisconnectReason.CLIENT_INITIATED) {
-      setConnError(`Video disconnected (${DisconnectReason[reason] ?? reason})`);
-    }
-  }, []);
+  useEffect(() => {
+    let cancelled = false;
+    setConnError('');
+    setStageNote(useRelay ? 'Retrying via TURN relay…' : 'Connecting signal…');
+
+    const onSignal = () => {
+      if (!cancelled) setStageNote('Signal connected, starting WebRTC…');
+    };
+    const onConnected = () => {
+      if (!cancelled) {
+        setStageNote('');
+        setConnError('');
+      }
+    };
+    const onDisconnected = (reason?: DisconnectReason) => {
+      if (!cancelled && reason && reason !== DisconnectReason.CLIENT_INITIATED) {
+        setConnError(`Disconnected (${DisconnectReason[reason] ?? reason})`);
+      }
+    };
+
+    room
+      .on(RoomEvent.SignalConnected, onSignal)
+      .on(RoomEvent.Connected, onConnected)
+      .on(RoomEvent.Disconnected, onDisconnected);
+
+    room
+      .connect(url, token, {
+        autoSubscribe: true,
+        peerConnectionTimeout: 8000,
+        ...(useRelay ? { rtcConfig: { iceTransportPolicy: 'relay' } } : {}),
+      })
+      .catch((err: Error) => {
+        if (cancelled) return;
+        if (!useRelay) {
+          setUseRelay(true);
+          setAttempt((a) => a + 1);
+        } else {
+          setConnError(err.message || 'Could not connect to LiveKit video server.');
+          setStageNote('Video connection failed');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      room
+        .off(RoomEvent.SignalConnected, onSignal)
+        .off(RoomEvent.Connected, onConnected)
+        .off(RoomEvent.Disconnected, onDisconnected);
+      room.disconnect().catch(() => {});
+    };
+  }, [room, token, url, useRelay, attempt]);
 
   return (
-    <div>
-      <LiveKitRoom
-        connect={true}
-        video={false}
-        audio={false}
-        token={token}
-        serverUrl={url}
-        onConnected={handleConnected}
-        onError={handleError}
-        onDisconnected={handleDisconnected}
-      >
-        <RoomStage ending={ending} onEnd={onEnd} />
-      </LiveKitRoom>
-      {connError && <p className='err' style={{ textAlign: 'center' }}>{connError}</p>}
-    </div>
+    <RoomContext.Provider value={room}>
+      <RoomStage
+        stageNote={stageNote}
+        connError={connError}
+        onRetry={() => setAttempt((a) => a + 1)}
+        ending={ending}
+        onEnd={onEnd}
+      />
+    </RoomContext.Provider>
   );
 });
 
