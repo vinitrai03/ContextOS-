@@ -26,6 +26,7 @@ export default function LiveMeetingPage() {
   const [on, setOn] = useState({ mute: false, video: false, share: false });
   const [ending, setEnding] = useState(false);
   const [notesBusy, setNotesBusy] = useState(false);
+  const [lkError, setLkError] = useState('');
   const trRef = useRef<HTMLDivElement>(null);
   const chatRef = useRef<HTMLDivElement>(null);
 
@@ -47,7 +48,7 @@ export default function LiveMeetingPage() {
   // Fetch LiveKit token only after admitted
   useEffect(() => {
     if (!admitted) return;
-    api.meetingToken(id).then(setLk).catch(() => {});
+    api.meetingToken(id).then(setLk).catch((e) => setLkError((e as Error).message));
   }, [id, admitted]);
 
   // Live stream from the backend (only after admitted)
@@ -182,7 +183,7 @@ export default function LiveMeetingPage() {
       <div className='lb' style={{ marginBottom: 12 }}>
         <span className='tag live'>Live</span> &nbsp;{data?.meeting.title ?? ''}
       </div>
-      {error && <p className='err'>{error}</p>}
+      {(error || lkError) && <p className='err'>{error || lkError}</p>}
 
       <aside
         className='ai-banner'

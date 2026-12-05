@@ -1,16 +1,27 @@
 'use client';
 import '@livekit/components-styles';
+import { useState } from 'react';
 import {
-  ControlBar,
   GridLayout,
   LiveKitRoom,
   ParticipantTile,
   RoomAudioRenderer,
+  useLocalParticipant,
   useTracks,
 } from '@livekit/components-react';
 import { Track } from 'livekit-client';
+import { Mic, MicOff, MonitorUp, Video, VideoOff } from 'lucide-react';
 
-function RoomGrid() {
+function RoomStage({
+  ending,
+  onEnd,
+}: {
+  ending: boolean;
+  onEnd: () => void;
+}) {
+  const { localParticipant, isMicrophoneEnabled, isCameraEnabled, isScreenShareEnabled } = useLocalParticipant();
+  const [mediaError, setMediaError] = useState('');
+
   const tracks = useTracks(
     [
       { source: Track.Source.Camera, withPlaceholder: true },
@@ -19,10 +30,62 @@ function RoomGrid() {
     { onlySubscribed: false },
   );
 
+  const toggleMic = async () => {
+    setMediaError('');
+    try {
+      await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled);
+    } catch (e) {
+      setMediaError((e as Error).message || 'Could not toggle microphone.');
+    }
+  };
+
+  const toggleCam = async () => {
+    setMediaError('');
+    try {
+      await localParticipant.setCameraEnabled(!isCameraEnabled);
+    } catch (e) {
+      setMediaError((e as Error).message || 'Could not toggle camera.');
+    }
+  };
+
+  const toggleShare = async () => {
+    setMediaError('');
+    try {
+      await localParticipant.setScreenShareEnabled(!isScreenShareEnabled);
+    } catch (e) {
+      setMediaError((e as Error).message || 'Could not share screen.');
+    }
+  };
+
   return (
-    <GridLayout tracks={tracks} style={{ height: 420 }}>
-      <ParticipantTile />
-    </GridLayout>
+    <>
+      <div style={{ borderRadius: 20, overflow: 'hidden', background: '#0A0A0A', border: '1px solid var(--line)' }}>
+        <GridLayout tracks={tracks} style={{ height: 420 }}>
+          <ParticipantTile />
+        </GridLayout>
+        <RoomAudioRenderer />
+      </div>
+
+      {mediaError && <p className='err' style={{ textAlign: 'center' }}>{mediaError}</p>}
+
+      <div className='ctl'>
+        <button className='t' type='button' aria-pressed={!isMicrophoneEnabled} onClick={toggleMic}>
+          {isMicrophoneEnabled ? <Mic size={15} /> : <MicOff size={15} />}
+          {' '}{isMicrophoneEnabled ? 'Mute' : 'Unmute'}
+        </button>
+        <button className='t' type='button' aria-pressed={!isCameraEnabled} onClick={toggleCam}>
+          {isCameraEnabled ? <Video size={15} /> : <VideoOff size={15} />}
+          {' '}{isCameraEnabled ? 'Stop video' : 'Start video'}
+        </button>
+        <button className='t' type='button' aria-pressed={isScreenShareEnabled} onClick={toggleShare}>
+          <MonitorUp size={15} />
+          {' '}{isScreenShareEnabled ? 'Stop sharing' : 'Share screen'}
+        </button>
+        <button className='btn s' type='button' onClick={onEnd} disabled={ending}>
+          {ending ? 'Ending…' : 'End meeting'}
+        </button>
+      </div>
+    </>
   );
 }
 
@@ -37,25 +100,21 @@ export default function VideoStage({
   ending: boolean;
   onEnd: () => void;
 }) {
+  const [connError, setConnError] = useState('');
+
   return (
-    <div style={{ borderRadius: 14, overflow: 'hidden', border: '1px solid var(--line, #8883)' }}>
+    <div>
       <LiveKitRoom
         video={true}
         audio={true}
         token={token}
         serverUrl={url}
         data-lk-theme='default'
-        style={{ background: '#0a0a0a' }}
+        onError={(err) => setConnError(err.message)}
       >
-        <RoomGrid />
-        <RoomAudioRenderer />
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, padding: '10px 14px', borderTop: '1px solid rgba(255,255,255,.1)' }}>
-          <ControlBar controls={{ microphone: true, camera: true, screenShare: true, chat: false, leave: false }} />
-          <button className='btn s' type='button' onClick={onEnd} disabled={ending}>
-            {ending ? 'Ending…' : 'End meeting'}
-          </button>
-        </div>
+        <RoomStage ending={ending} onEnd={onEnd} />
       </LiveKitRoom>
+      {connError && <p className='err' style={{ textAlign: 'center' }}>{connError}</p>}
     </div>
   );
 }
