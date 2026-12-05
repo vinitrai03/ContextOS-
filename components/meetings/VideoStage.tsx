@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { memo, useCallback, useState } from 'react';
 import {
   isTrackReference,
   LiveKitRoom,
@@ -9,7 +9,7 @@ import {
   useTracks,
   VideoTrack,
 } from '@livekit/components-react';
-import { ConnectionState, Track } from 'livekit-client';
+import { ConnectionState, DisconnectReason, Track } from 'livekit-client';
 import { Mic, MicOff, MonitorUp, Video, VideoOff } from 'lucide-react';
 
 function initialsOf(name: string) {
@@ -72,7 +72,7 @@ function RoomStage({
       <div
         className='tiles'
         style={{
-          gridTemplateColumns: tracks.length === 1 ? '1fr' : '1fr 1fr',
+          gridTemplateColumns: tracks.length <= 1 ? '1fr' : '1fr 1fr',
         }}
       >
         {tracks.map((t, idx) => {
@@ -138,7 +138,7 @@ function RoomStage({
   );
 }
 
-export default function VideoStage({
+const VideoStage = memo(function VideoStage({
   token,
   url,
   ending,
@@ -151,6 +151,14 @@ export default function VideoStage({
 }) {
   const [connError, setConnError] = useState('');
 
+  const handleConnected = useCallback(() => setConnError(''), []);
+  const handleError = useCallback((err: Error) => setConnError(err.message), []);
+  const handleDisconnected = useCallback((reason?: DisconnectReason) => {
+    if (reason && reason !== DisconnectReason.CLIENT_INITIATED) {
+      setConnError(`Video disconnected (${DisconnectReason[reason] ?? reason})`);
+    }
+  }, []);
+
   return (
     <div>
       <LiveKitRoom
@@ -159,11 +167,15 @@ export default function VideoStage({
         audio={false}
         token={token}
         serverUrl={url}
-        onError={(err) => setConnError(err.message)}
+        onConnected={handleConnected}
+        onError={handleError}
+        onDisconnected={handleDisconnected}
       >
         <RoomStage ending={ending} onEnd={onEnd} />
       </LiveKitRoom>
       {connError && <p className='err' style={{ textAlign: 'center' }}>{connError}</p>}
     </div>
   );
-}
+});
+
+export default VideoStage;

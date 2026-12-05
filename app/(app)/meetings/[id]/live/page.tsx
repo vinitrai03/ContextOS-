@@ -1,5 +1,5 @@
 'use client';
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { ShieldCheck } from 'lucide-react';
@@ -87,14 +87,14 @@ export default function LiveMeetingPage() {
     } catch {}
   };
 
-  const end = async () => {
+  const end = useCallback(async () => {
     setEnding(true);
     try {
       await api.endMeeting(id); // backend writes the recap and emails everyone
     } finally {
       router.push(`/meetings/${id}/recap`);
     }
-  };
+  }, [id, router]);
 
   const toggle = (k: keyof typeof on) => setOn({ ...on, [k]: !on[k] });
 
