@@ -73,6 +73,7 @@ const mockProfile = {
   initials: 'ME',
   avatarUrl: null as string | null,
   provider: 'email',
+  hasPassword: true,
   stats: { meetingsHosted: 2, meetingsAttended: 4, tasksDone: 3, tasksOpen: 2 },
 };
 

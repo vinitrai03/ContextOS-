@@ -1313,6 +1313,8 @@ async function getProfile(c: Ctx) {
     profileStats(c),
   ]);
   const p = check(row) as { email: string; full_name: string; role: string; initials: string; avatar_url: string | null };
+  const hasPassword =
+    c.user.identities?.some((i) => i.provider === 'email') ?? c.user.app_metadata?.provider === 'email';
   const data: Profile = {
     email: p.email,
     fullName: p.full_name,
@@ -1320,6 +1322,7 @@ async function getProfile(c: Ctx) {
     initials: p.initials,
     avatarUrl: p.avatar_url,
     provider: (c.user.app_metadata?.provider as string | undefined) || 'email',
+    hasPassword,
     stats,
   };
   return ok(data);
@@ -1366,6 +1369,8 @@ async function updateProfile(c: Ctx) {
     profileStats(c),
   ]);
   const p = check(row) as { email: string; full_name: string; role: string; initials: string; avatar_url: string | null };
+  const hasPassword =
+    c.user.identities?.some((i) => i.provider === 'email') ?? c.user.app_metadata?.provider === 'email';
 
   const data: Profile = {
     email: p.email,
@@ -1374,6 +1379,7 @@ async function updateProfile(c: Ctx) {
     initials: p.initials,
     avatarUrl: p.avatar_url,
     provider: (c.user.app_metadata?.provider as string | undefined) || 'email',
+    hasPassword,
     stats,
   };
   return ok(data);

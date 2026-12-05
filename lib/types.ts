@@ -103,6 +103,7 @@ export type Profile = {
   initials: string;
   avatarUrl?: string | null;
   provider?: string;
+  hasPassword?: boolean;
   stats?: {
     meetingsHosted: number;
     meetingsAttended: number;

@@ -10,27 +10,27 @@ const ROLE_EXAMPLES = ['CSE third year', 'Faculty', 'Placement cell', 'Admin off
 /** Resizes an uploaded image into a crisp 160x160 center-cropped JPEG data URL. */
 function cropAvatar(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read image file.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Unsupported image format.'));
-      img.onload = () => {
-        const size = 160;
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return reject(new Error('Canvas unavailable.'));
-        const min = Math.min(img.width, img.height);
-        const sx = (img.width - min) / 2;
-        const sy = (img.height - min) / 2;
-        ctx.drawImage(img, sx, sy, min, min, 0, 0, size, size);
-        resolve(canvas.toDataURL('image/jpeg', 0.85));
-      };
-      img.src = String(reader.result);
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Could not read this image. Try a JPG, PNG, or WebP photo.'));
     };
-    reader.readAsDataURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      const size = 160;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return reject(new Error('Canvas unavailable.'));
+      const min = Math.min(img.width, img.height);
+      const sx = (img.width - min) / 2;
+      const sy = (img.height - min) / 2;
+      ctx.drawImage(img, sx, sy, min, min, 0, 0, size, size);
+      resolve(canvas.toDataURL('image/jpeg', 0.85));
+    };
+    img.src = objectUrl;
   });
 }
 
@@ -41,9 +41,12 @@ export default function SettingsPage() {
   const [role, setRole] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoNote, setPhotoNote] = useState('');
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
 
+  const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [pwBusy, setPwBusy] = useState(false);
@@ -60,43 +63,51 @@ export default function SettingsPage() {
   }, [data]);
 
   const handlePhoto = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const input = e.currentTarget;
+    const file = input.files?.[0];
     if (!file) return;
     setError('');
     setSaved(false);
+    setPhotoNote('Uploading…');
+    setPhotoBusy(true);
     try {
       const url = await cropAvatar(file);
+      const effectiveName = (fullName || data?.fullName || '').trim() || data?.email?.split('@')[0] || 'User';
+      const effectiveRole = role || data?.role || 'member';
       setAvatarUrl(url);
-      if (fullName.trim()) {
-        setBusy(true);
-        const updated = await api.updateProfile({ fullName, role, avatarUrl: url });
-        setData(updated);
-        setSaved(true);
-        window.dispatchEvent(new CustomEvent('contextos:profile-updated', { detail: updated }));
-      }
+      const updated = await api.updateProfile({ fullName: effectiveName, role: effectiveRole, avatarUrl: url });
+      setData(updated);
+      setPhotoNote('Photo updated');
+      window.dispatchEvent(new CustomEvent('contextos:profile-updated', { detail: updated }));
     } catch (err) {
-      setError((err as Error).message);
+      const msg = (err as Error).message || 'Could not upload photo.';
+      setError(msg);
+      setPhotoNote('');
+      setAvatarUrl(data?.avatarUrl ?? null);
     } finally {
-      setBusy(false);
-      e.target.value = '';
+      setPhotoBusy(false);
+      input.value = '';
     }
   };
 
   const removePhoto = async () => {
     setError('');
     setSaved(false);
-    setAvatarUrl(null);
-    if (!fullName.trim()) return;
-    setBusy(true);
+    setPhotoNote('Removing…');
+    setPhotoBusy(true);
     try {
-      const updated = await api.updateProfile({ fullName, role, avatarUrl: null });
+      const effectiveName = (fullName || data?.fullName || '').trim() || data?.email?.split('@')[0] || 'User';
+      const effectiveRole = role || data?.role || 'member';
+      const updated = await api.updateProfile({ fullName: effectiveName, role: effectiveRole, avatarUrl: null });
+      setAvatarUrl(null);
       setData(updated);
-      setSaved(true);
+      setPhotoNote('Photo removed');
       window.dispatchEvent(new CustomEvent('contextos:profile-updated', { detail: updated }));
     } catch (err) {
       setError((err as Error).message);
+      setPhotoNote('');
     } finally {
-      setBusy(false);
+      setPhotoBusy(false);
     }
   };
 
@@ -121,33 +132,60 @@ export default function SettingsPage() {
     }
   };
 
+  const needsCurrentPassword = data ? (data.hasPassword ?? data.provider !== 'google') : true;
+
   const changePassword = async (e: FormEvent) => {
     e.preventDefault();
     setPwError('');
     setPwSaved(false);
+    if (needsCurrentPassword && !currentPassword) {
+      setPwError('Enter your current password first.');
+      return;
+    }
     if (newPassword.length < 6) {
-      setPwError('Password must be at least 6 characters.');
+      setPwError('New password must be at least 6 characters.');
       return;
     }
     if (newPassword !== confirmPassword) {
-      setPwError('Passwords do not match.');
+      setPwError('New passwords do not match.');
+      return;
+    }
+    if (needsCurrentPassword && currentPassword === newPassword) {
+      setPwError('Choose a new password different from your current one.');
       return;
     }
     const supabase = supabaseBrowser();
-    if (!supabase) {
+    if (!supabase || !data?.email) {
       setPwError('Password updates work once Supabase is connected.');
       return;
     }
+
     setPwBusy(true);
-    const { error: err } = await supabase.auth.updateUser({ password: newPassword });
-    setPwBusy(false);
-    if (err) {
-      setPwError(err.message);
-      return;
+    try {
+      if (needsCurrentPassword) {
+        const { error: verifyErr } = await supabase.auth.signInWithPassword({
+          email: data.email,
+          password: currentPassword,
+        });
+        if (verifyErr) {
+          setPwError('Current password is incorrect.');
+          return;
+        }
+      }
+
+      const { error: err } = await supabase.auth.updateUser({ password: newPassword });
+      if (err) {
+        setPwError(err.message);
+        return;
+      }
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPwSaved(true);
+      setData((d) => (d ? { ...d, hasPassword: true } : d));
+    } finally {
+      setPwBusy(false);
     }
-    setNewPassword('');
-    setConfirmPassword('');
-    setPwSaved(true);
   };
 
   const signOutEverywhere = async () => {
@@ -184,27 +222,30 @@ export default function SettingsPage() {
           </p>
         </div>
 
-        <div className='pf-av-wrap'>
-          {avatarUrl ? (
-            <img src={avatarUrl} alt={fullName || 'Profile photo'} />
-          ) : (
-            <span className='pf-av-init'>{initials}</span>
-          )}
-          <div className='pf-av-ov'>
-            <label className='pf-av-btn'>
-              {avatarUrl ? 'Change photo' : 'Upload photo'}
-              <input type='file' accept='image/*' onChange={handlePhoto} style={{ display: 'none' }} />
-            </label>
-            {avatarUrl && (
-              <button className='pf-av-btn ghost' type='button' onClick={removePhoto} disabled={busy}>
-                Remove
-              </button>
+        <div className='pf-av-col'>
+          <div className='pf-av-wrap'>
+            {avatarUrl ? (
+              <img src={avatarUrl} alt={fullName || 'Profile photo'} />
+            ) : (
+              <span className='pf-av-init'>{initials}</span>
             )}
+            <div className='pf-av-ov'>
+              <label className='pf-av-btn'>
+                {photoBusy ? 'Saving…' : avatarUrl ? 'Change photo' : 'Upload photo'}
+                <input type='file' accept='image/*' onChange={handlePhoto} disabled={photoBusy} style={{ display: 'none' }} />
+              </label>
+              {avatarUrl && (
+                <button className='pf-av-btn ghost' type='button' onClick={removePhoto} disabled={photoBusy}>
+                  Remove
+                </button>
+              )}
+            </div>
           </div>
+          {photoNote && <span className='tag ok'>{photoNote}</span>}
         </div>
       </div>
 
-      {loadError && <p className='err'>{loadError}</p>}
+      {(loadError || error) && <p className='err' style={{ marginTop: 16 }}>{loadError || error}</p>}
 
       {data?.stats && (
         <div className='stats'>
@@ -254,7 +295,6 @@ export default function SettingsPage() {
             ))}
           </div>
 
-          {error && <p className='err'>{error}</p>}
           {saved && <p style={{ margin: '0 0 12px' }}><span className='tag ok'>Saved</span></p>}
 
           <button className='btn' type='submit' disabled={busy || !data}>
@@ -278,8 +318,23 @@ export default function SettingsPage() {
 
           <form onSubmit={changePassword} style={{ marginTop: 18 }}>
             <div className='lb' style={{ marginBottom: 10 }}>
-              {data?.provider === 'google' ? 'Set or update password' : 'Change password'}
+              {needsCurrentPassword ? 'Change password' : 'Set a password'}
             </div>
+            {needsCurrentPassword && (
+              <>
+                <label className='lb' htmlFor='pf-pw0'>Current password</label>
+                <input
+                  id='pf-pw0'
+                  className='in'
+                  type='password'
+                  autoComplete='current-password'
+                  value={currentPassword}
+                  onChange={(e) => { setCurrentPassword(e.target.value); setPwSaved(false); }}
+                  placeholder='Enter current password'
+                  style={{ margin: '6px 0 14px' }}
+                />
+              </>
+            )}
             <label className='lb' htmlFor='pf-pw1'>New password</label>
             <input
               id='pf-pw1'
@@ -291,7 +346,7 @@ export default function SettingsPage() {
               placeholder='At least 6 characters'
               style={{ margin: '6px 0 14px' }}
             />
-            <label className='lb' htmlFor='pf-pw2'>Confirm password</label>
+            <label className='lb' htmlFor='pf-pw2'>Confirm new password</label>
             <input
               id='pf-pw2'
               className='in'
