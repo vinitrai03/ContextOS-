@@ -1,16 +1,23 @@
 'use client';
-import '@livekit/components-styles';
 import { useState } from 'react';
 import {
-  GridLayout,
+  isTrackReference,
   LiveKitRoom,
-  ParticipantTile,
   RoomAudioRenderer,
+  useConnectionState,
   useLocalParticipant,
   useTracks,
+  VideoTrack,
 } from '@livekit/components-react';
-import { Track } from 'livekit-client';
+import { ConnectionState, Track } from 'livekit-client';
 import { Mic, MicOff, MonitorUp, Video, VideoOff } from 'lucide-react';
+
+function initialsOf(name: string) {
+  const parts = name.trim().split(/[\s._-]+/).filter(Boolean);
+  if (!parts.length) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
 
 function RoomStage({
   ending,
@@ -19,6 +26,7 @@ function RoomStage({
   ending: boolean;
   onEnd: () => void;
 }) {
+  const connState = useConnectionState();
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled, isScreenShareEnabled } = useLocalParticipant();
   const [mediaError, setMediaError] = useState('');
 
@@ -30,12 +38,14 @@ function RoomStage({
     { onlySubscribed: false },
   );
 
+  const connected = connState === ConnectionState.Connected;
+
   const toggleMic = async () => {
     setMediaError('');
     try {
       await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled);
     } catch (e) {
-      setMediaError((e as Error).message || 'Could not toggle microphone.');
+      setMediaError((e as Error).message || 'Could not access microphone. Check browser permissions.');
     }
   };
 
@@ -44,7 +54,7 @@ function RoomStage({
     try {
       await localParticipant.setCameraEnabled(!isCameraEnabled);
     } catch (e) {
-      setMediaError((e as Error).message || 'Could not toggle camera.');
+      setMediaError((e as Error).message || 'Could not access camera. Check browser permissions.');
     }
   };
 
@@ -59,25 +69,60 @@ function RoomStage({
 
   return (
     <>
-      <div style={{ borderRadius: 20, overflow: 'hidden', background: '#0A0A0A', border: '1px solid var(--line)' }}>
-        <GridLayout tracks={tracks} style={{ height: 420 }}>
-          <ParticipantTile />
-        </GridLayout>
+      <div
+        className='tiles'
+        style={{
+          gridTemplateColumns: tracks.length === 1 ? '1fr' : '1fr 1fr',
+        }}
+      >
+        {tracks.map((t, idx) => {
+          const p = t.participant;
+          const isLocal = p.identity === localParticipant.identity;
+          const displayName = isLocal ? 'You' : p.name || p.identity || 'Participant';
+          const isScreen = t.source === Track.Source.ScreenShare;
+          const hasVideo = isTrackReference(t) && Boolean(t.publication?.track) && !t.publication.isMuted;
+
+          return (
+            <div
+              key={`${p.identity}-${t.source}-${idx}`}
+              className={`tile ${p.isSpeaking ? 'sp' : ''}`}
+              style={{ overflow: 'hidden', gridColumn: isScreen ? '1 / -1' : undefined }}
+            >
+              {hasVideo && isTrackReference(t) ? (
+                <VideoTrack
+                  trackRef={t}
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: isScreen ? 'contain' : 'cover',
+                    transform: isLocal && !isScreen ? 'scaleX(-1)' : undefined,
+                  }}
+                />
+              ) : (
+                <div className='av'>{initialsOf(p.name || p.identity || 'U')}</div>
+              )}
+              <span>
+                {isScreen ? `${displayName} (screen)` : displayName}
+                {!p.isMicrophoneEnabled && !isScreen ? ' · Muted' : ''}
+              </span>
+            </div>
+          );
+        })}
         <RoomAudioRenderer />
       </div>
 
-      {mediaError && <p className='err' style={{ textAlign: 'center' }}>{mediaError}</p>}
+      {mediaError && <p className='err' style={{ textAlign: 'center', marginTop: 10 }}>{mediaError}</p>}
 
       <div className='ctl'>
-        <button className='t' type='button' aria-pressed={!isMicrophoneEnabled} onClick={toggleMic}>
+        <button className='t' type='button' aria-pressed={isMicrophoneEnabled} onClick={toggleMic} disabled={!connected}>
           {isMicrophoneEnabled ? <Mic size={15} /> : <MicOff size={15} />}
           {' '}{isMicrophoneEnabled ? 'Mute' : 'Unmute'}
         </button>
-        <button className='t' type='button' aria-pressed={!isCameraEnabled} onClick={toggleCam}>
+        <button className='t' type='button' aria-pressed={isCameraEnabled} onClick={toggleCam} disabled={!connected}>
           {isCameraEnabled ? <Video size={15} /> : <VideoOff size={15} />}
           {' '}{isCameraEnabled ? 'Stop video' : 'Start video'}
         </button>
-        <button className='t' type='button' aria-pressed={isScreenShareEnabled} onClick={toggleShare}>
+        <button className='t' type='button' aria-pressed={isScreenShareEnabled} onClick={toggleShare} disabled={!connected}>
           <MonitorUp size={15} />
           {' '}{isScreenShareEnabled ? 'Stop sharing' : 'Share screen'}
         </button>
@@ -85,6 +130,10 @@ function RoomStage({
           {ending ? 'Ending…' : 'End meeting'}
         </button>
       </div>
+
+      <p className='lb' style={{ textAlign: 'center', marginTop: 8 }}>
+        {connected ? 'Video connected' : `Video: ${connState}…`}
+      </p>
     </>
   );
 }
@@ -105,11 +154,11 @@ export default function VideoStage({
   return (
     <div>
       <LiveKitRoom
-        video={true}
-        audio={true}
+        connect={true}
+        video={false}
+        audio={false}
         token={token}
         serverUrl={url}
-        data-lk-theme='default'
         onError={(err) => setConnError(err.message)}
       >
         <RoomStage ending={ending} onEnd={onEnd} />
