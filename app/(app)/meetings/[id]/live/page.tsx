@@ -26,11 +26,17 @@ export default function LiveMeetingPage() {
   const [on, setOn] = useState({ mute: false, video: false, share: false });
   const [micActive, setMicActive] = useState(false);
   const [captionNote, setCaptionNote] = useState('');
+  const [showCaptions, setShowCaptions] = useState(true);
+  const [railOpen, setRailOpen] = useState(true);
+  const [localCaption, setLocalCaption] = useState<{ text: string; final: boolean; seq: number } | null>(null);
+  const [liveCaption, setLiveCaption] = useState<{ speaker: string; text: string; final: boolean } | null>(null);
   const [ending, setEnding] = useState(false);
   const [notesBusy, setNotesBusy] = useState(false);
   const [lkError, setLkError] = useState('');
   const trRef = useRef<HTMLDivElement>(null);
   const chatRef = useRef<HTMLDivElement>(null);
+  const lastInterimAtRef = useRef(0);
+  const recentFinalRef = useRef<Set<string>>(new Set());
 
   const aiNotesActive = data?.aiNotes ?? true;
 
@@ -42,7 +48,7 @@ export default function LiveMeetingPage() {
     if (!data || (status !== 'pending' && !data.isHost)) return;
     const ms = status === 'pending' ? 2500 : 3000;
     const t = setInterval(() => {
-      api.meeting(id).then(setData).catch(() => {});
+      api.meeting(id).then(setData).catch(() => { });
     }, ms);
     return () => clearInterval(t);
   }, [id, status, data?.isHost, Boolean(data), setData]);
@@ -85,16 +91,36 @@ export default function LiveMeetingPage() {
     }
 
     let stopped = false;
+    let seq = 0;
     const rec = new Ctor();
     rec.continuous = true;
-    rec.interimResults = false;
+    rec.interimResults = true;
     rec.lang = typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en-US';
     rec.onresult = (e) => {
+      let interim = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const res = e.results[i];
-        if (!res?.isFinal) continue;
         const text = res[0]?.transcript?.trim();
-        if (text) api.sendTranscript(id, text).catch(() => {});
+        if (!text) continue;
+        if (res.isFinal) {
+          seq += 1;
+          setLocalCaption({ text, final: true, seq });
+          setLiveCaption({ speaker: 'You', text, final: true });
+          recentFinalRef.current.add(text);
+          setLines((l) => [...l, { id: `local-${Date.now()}-${seq}`, speaker: 'You', text, highlight: false }]);
+          api.sendTranscript(id, text).catch(() => {});
+        } else {
+          interim = text;
+        }
+      }
+      if (interim) {
+        setLiveCaption({ speaker: 'You', text: interim, final: false });
+        const now = Date.now();
+        if (now - lastInterimAtRef.current > 180) {
+          lastInterimAtRef.current = now;
+          seq += 1;
+          setLocalCaption({ text: interim, final: false, seq });
+        }
       }
     };
     rec.onerror = (e) => {
@@ -107,7 +133,7 @@ export default function LiveMeetingPage() {
       if (!stopped) {
         try {
           rec.start();
-        } catch {}
+        } catch { }
       }
     };
     try {
@@ -123,7 +149,7 @@ export default function LiveMeetingPage() {
       rec.onerror = null;
       try {
         rec.stop();
-      } catch {}
+      } catch { }
     };
   }, [id, admitted, aiNotesActive, micListening]);
 
@@ -134,6 +160,10 @@ export default function LiveMeetingPage() {
     es.onmessage = (e) => {
       const ev = JSON.parse(e.data) as LiveEvent;
       if (ev.type === 'transcript') {
+        if (recentFinalRef.current.has(ev.line.text)) {
+          recentFinalRef.current.delete(ev.line.text);
+          return;
+        }
         setLines((l) => [...l, ev.line]);
         setSpeaker(ev.line.speaker);
       } else if (ev.type === 'keypoint') setPoints((p) => [...p, ev.text]);
@@ -162,8 +192,12 @@ export default function LiveMeetingPage() {
     setMsg('');
     try {
       await api.sendChat(id, text);
-    } catch {}
+    } catch { }
   };
+
+  const handleRemoteCaption = useCallback((c: { speaker: string; text: string; final: boolean }) => {
+    setLiveCaption(c);
+  }, []);
 
   const end = useCallback(async () => {
     setEnding(true);
@@ -182,7 +216,7 @@ export default function LiveMeetingPage() {
       await api.admitParticipant(id, participantId, allow);
       const fresh = await api.meeting(id);
       setData(fresh);
-    } catch {}
+    } catch { }
   };
 
   const decideAll = async (allow: boolean) => {
@@ -191,7 +225,7 @@ export default function LiveMeetingPage() {
       await api.admitAll(id, allow);
       const fresh = await api.meeting(id);
       setData(fresh);
-    } catch {}
+    } catch { }
   };
 
   if (status === 'pending') {
@@ -341,12 +375,25 @@ export default function LiveMeetingPage() {
           </div>
         </div>
       )}
-      <div className='stage'>
-        <div>
+      <div className={`sw-theater ${railOpen ? '' : 'wide'}`}>
+        <div style={{ minWidth: 0 }}>
           {lk?.configured ? (
             <>
-              <VideoStage token={lk.token} url={lk.url} ending={ending} onEnd={end} onMicChange={setMicActive} />
-              <p className='lb' style={{ textAlign: 'center', marginTop: 8 }}>
+              <VideoStage
+                token={lk.token}
+                url={lk.url}
+                ending={ending}
+                onEnd={end}
+                onMicChange={setMicActive}
+                localCaption={localCaption}
+                onRemoteCaption={handleRemoteCaption}
+                liveCaption={liveCaption}
+                showCaptions={showCaptions}
+                onToggleCaptions={() => setShowCaptions((v) => !v)}
+                railOpen={railOpen}
+                onToggleRail={() => setRailOpen((v) => !v)}
+              />
+              <p className='lb' style={{ textAlign: 'center', marginTop: 4 }}>
                 The AI emails the notes to everyone when you end it
               </p>
             </>
@@ -373,7 +420,8 @@ export default function LiveMeetingPage() {
           )}
         </div>
 
-        <div className='ai'>
+        <div className='sw-rail'>
+          <div className='ai sw-rail-inner'>
           <div className='card'>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 4 }}>
               <h2 style={{ margin: 0 }}>AI is listening</h2>
@@ -412,6 +460,7 @@ export default function LiveMeetingPage() {
               <button className='btn o s' type='submit'>Send</button>
             </form>
           </div>
+        </div>
         </div>
       </div>
     </div>

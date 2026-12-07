@@ -20,7 +20,7 @@
  * (supabase/migrations/0002) decides what they can see and change. The admin client is
  * used only for joining a meeting and writing the email log, after checks done here.
  */
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { AccessToken } from 'livekit-server-sdk';
 import { supabaseAdmin, supabaseServer } from '@/lib/supabase/server';
@@ -710,26 +710,42 @@ async function addTranscript(c: Ctx, id: string) {
   const clean = (text ?? '').trim().slice(0, 1000);
   if (!clean) return fail('Transcript text is empty.');
 
-  const extracted = await aiExtractLiveNote(c.name, clean);
-  check(
-    await admin.from('transcript_lines').insert({
-      meeting_id: id,
-      speaker: c.name,
-      text: clean,
-      highlight: Boolean(extracted?.highlight),
-    }),
-  );
+  const inserted = check(
+    await admin
+      .from('transcript_lines')
+      .insert({
+        meeting_id: id,
+        speaker: c.name,
+        text: clean,
+        highlight: false,
+      })
+      .select('id')
+      .single(),
+  ) as { id: number };
 
-  const items: { meeting_id: string; kind: 'keypoint' | 'action'; text: string }[] = [];
-  if (extracted?.keypoint?.trim()) {
-    items.push({ meeting_id: id, kind: 'keypoint', text: extracted.keypoint.trim().slice(0, 300) });
-  }
-  if (extracted?.action?.trim()) {
-    items.push({ meeting_id: id, kind: 'action', text: extracted.action.trim().slice(0, 300) });
-  }
-  if (items.length) {
-    const { error } = await admin.from('live_items').insert(items);
-    if (error) console.error('[live_items]', error.message);
+  if (clean.length >= 25) {
+    after(async () => {
+      try {
+        const extracted = await aiExtractLiveNote(c.name, clean);
+        if (!extracted) return;
+        if (extracted.highlight) {
+          await admin.from('transcript_lines').update({ highlight: true }).eq('id', inserted.id);
+        }
+        const items: { meeting_id: string; kind: 'keypoint' | 'action'; text: string }[] = [];
+        if (extracted.keypoint?.trim()) {
+          items.push({ meeting_id: id, kind: 'keypoint', text: extracted.keypoint.trim().slice(0, 300) });
+        }
+        if (extracted.action?.trim()) {
+          items.push({ meeting_id: id, kind: 'action', text: extracted.action.trim().slice(0, 300) });
+        }
+        if (items.length) {
+          const { error } = await admin.from('live_items').insert(items);
+          if (error) console.error('[live_items]', error.message);
+        }
+      } catch (e) {
+        console.error('[transcript_ai]', e);
+      }
+    });
   }
 
   return ok({ ok: true });
