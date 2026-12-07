@@ -453,12 +453,27 @@ export default function LiveMeetingPage() {
               {captionNote && <span className='lb'>{captionNote}</span>}
             </div>
             <div className='tr' ref={trRef} aria-live='polite'>
-              {lines.map((l) => (
-                <p key={l.id}>
-                  <b>{l.speaker}</b>
-                  {l.highlight ? <mark>{l.text}</mark> : l.text}
-                </p>
-              ))}
+              {lines
+                .reduce<{ id: string; speaker: string; segments: Line[] }[]>((acc, l) => {
+                  const prev = acc[acc.length - 1];
+                  if (prev && prev.speaker.toLowerCase() === l.speaker.toLowerCase()) {
+                    prev.segments.push(l);
+                  } else {
+                    acc.push({ id: l.id, speaker: l.speaker, segments: [l] });
+                  }
+                  return acc;
+                }, [])
+                .map((g) => (
+                  <p key={g.id}>
+                    <b>{g.speaker}</b>
+                    {g.segments.map((s, idx) => (
+                      <span key={s.id}>
+                        {idx > 0 ? ' ' : ''}
+                        {s.highlight ? <mark>{s.text}</mark> : s.text}
+                      </span>
+                    ))}
+                  </p>
+                ))}
             </div>
           </div>
           <div className='card'>
