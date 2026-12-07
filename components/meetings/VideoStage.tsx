@@ -10,7 +10,7 @@ import {
   VideoTrack,
 } from '@livekit/components-react';
 import { ConnectionState, DisconnectReason, Room, RoomEvent, Track } from 'livekit-client';
-import { Captions, Mic, MicOff, MonitorUp, PanelRight, Pin, PinOff, Video, VideoOff } from 'lucide-react';
+import { Captions, Maximize2, Mic, MicOff, Minimize2, MonitorUp, PanelRight, Pin, PinOff, Video, VideoOff } from 'lucide-react';
 
 function initialsOf(name: string) {
   const parts = name.trim().split(/[\s._-]+/).filter(Boolean);
@@ -31,6 +31,8 @@ function RoomStage({
   onToggleCaptions,
   railOpen,
   onToggleRail,
+  isFullscreen,
+  onToggleFullscreen,
 }: {
   stageNote: string;
   connError: string;
@@ -43,6 +45,8 @@ function RoomStage({
   onToggleCaptions: () => void;
   railOpen: boolean;
   onToggleRail: () => void;
+  isFullscreen: boolean;
+  onToggleFullscreen: () => void;
 }) {
   const connState = useConnectionState();
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled, isScreenShareEnabled } = useLocalParticipant();
@@ -248,6 +252,10 @@ function RoomStage({
           <PanelRight size={15} />
           {' '}{railOpen ? 'Hide notes' : 'Show notes'}
         </button>
+        <button className='t' type='button' aria-pressed={isFullscreen} onClick={onToggleFullscreen}>
+          {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+          {' '}{isFullscreen ? 'Exit full screen' : 'Full screen'}
+        </button>
         <button className='btn s' type='button' onClick={onEnd} disabled={ending}>
           {ending ? 'Ending…' : 'End meeting'}
         </button>
@@ -285,6 +293,8 @@ const VideoStage = memo(function VideoStage({
   onToggleCaptions,
   railOpen,
   onToggleRail,
+  isFullscreen,
+  onToggleFullscreen,
 }: {
   token: string;
   url: string;
@@ -298,6 +308,8 @@ const VideoStage = memo(function VideoStage({
   onToggleCaptions: () => void;
   railOpen: boolean;
   onToggleRail: () => void;
+  isFullscreen: boolean;
+  onToggleFullscreen: () => void;
 }) {
   const [room] = useState(() => new Room({ adaptiveStream: true, dynacast: true }));
   const [stageNote, setStageNote] = useState('Connecting signal…');
@@ -404,6 +416,8 @@ const VideoStage = memo(function VideoStage({
         onToggleCaptions={onToggleCaptions}
         railOpen={railOpen}
         onToggleRail={onToggleRail}
+        isFullscreen={isFullscreen}
+        onToggleFullscreen={onToggleFullscreen}
       />
     </RoomContext.Provider>
   );

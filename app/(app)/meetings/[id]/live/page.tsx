@@ -28,6 +28,8 @@ export default function LiveMeetingPage() {
   const [captionNote, setCaptionNote] = useState('');
   const [showCaptions, setShowCaptions] = useState(true);
   const [railOpen, setRailOpen] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
   const [localCaption, setLocalCaption] = useState<{ text: string; final: boolean; seq: number } | null>(null);
   const [liveCaption, setLiveCaption] = useState<{ speaker: string; text: string; final: boolean } | null>(null);
   const [ending, setEnding] = useState(false);
@@ -199,6 +201,27 @@ export default function LiveMeetingPage() {
     setLiveCaption(c);
   }, []);
 
+  const toggleFullscreen = useCallback(async () => {
+    const next = !isFullscreen;
+    setIsFullscreen(next);
+    if (next) setRailOpen(false);
+    try {
+      if (next && rootRef.current && !document.fullscreenElement) {
+        await rootRef.current.requestFullscreen?.();
+      } else if (!next && document.fullscreenElement) {
+        await document.exitFullscreen?.();
+      }
+    } catch {}
+  }, [isFullscreen]);
+
+  useEffect(() => {
+    const onFs = () => {
+      if (!document.fullscreenElement) setIsFullscreen(false);
+    };
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
+
   const end = useCallback(async () => {
     setEnding(true);
     try {
@@ -291,7 +314,7 @@ export default function LiveMeetingPage() {
   const waiting = data?.waiting ?? [];
 
   return (
-    <div className='page'>
+    <div ref={rootRef} className={`page sw-live-root ${isFullscreen ? 'fs' : ''}`}>
       <div className='lb' style={{ marginBottom: 12 }}>
         <span className='tag live'>Live</span> &nbsp;{data?.meeting.title ?? ''}
       </div>
@@ -376,7 +399,7 @@ export default function LiveMeetingPage() {
         </div>
       )}
       <div className={`sw-theater ${railOpen ? '' : 'wide'}`}>
-        <div style={{ minWidth: 0 }}>
+        <div className='sw-stage-col' style={{ minWidth: 0 }}>
           {lk?.configured ? (
             <>
               <VideoStage
@@ -392,6 +415,8 @@ export default function LiveMeetingPage() {
                 onToggleCaptions={() => setShowCaptions((v) => !v)}
                 railOpen={railOpen}
                 onToggleRail={() => setRailOpen((v) => !v)}
+                isFullscreen={isFullscreen}
+                onToggleFullscreen={toggleFullscreen}
               />
               <p className='lb' style={{ textAlign: 'center', marginTop: 4 }}>
                 The AI emails the notes to everyone when you end it
