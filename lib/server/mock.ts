@@ -312,6 +312,7 @@ export async function handleMock(req: NextRequest, path: string[]) {
         return ok({ id: meeting.id });
       }
       if (a === 'meetings' && b && c === 'chat') return ok({ ok: true }); // real: broadcast to the room
+      if (a === 'meetings' && b && c === 'transcript') return ok({ ok: true });
       if (a === 'meetings' && b && c === 'token') return ok({ configured: false });
       if (a === 'meetings' && b && c === 'admit') return ok({ ok: true });
       if (a === 'meetings' && b && c === 'rsvp') {

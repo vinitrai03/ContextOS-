@@ -267,3 +267,21 @@ export async function aiPickDecision(question: string, decisions: { id: string; 
   if (!res) return undefined; // AI unavailable: caller falls back to keyword search
   return decisions.some((d) => d.id === res.id) ? res.id : null;
 }
+
+// ---------- 5. Live meeting: extract key point or action item from a spoken line ----------
+const LiveNote = z.object({
+  highlight: z.boolean().describe('True if this sentence contains an important decision, deadline, key point, or action item.'),
+  keypoint: z.string().nullable().describe('Short 1-sentence key point if stated, else null'),
+  action: z.string().nullable().describe('Short action item with owner if someone committed to a task, else null'),
+});
+
+export async function aiExtractLiveNote(speaker: string, text: string) {
+  if (!isAIConfigured || text.trim().length < 25) return null;
+  return structured(
+    LiveNote,
+    'You listen to one spoken sentence from a live meeting. Return highlight=true only when it states a concrete ' +
+      'decision, deadline, key takeaway, or action item. Otherwise return highlight=false, keypoint=null, action=null. ' +
+      'Never invent details not spoken.',
+    `${speaker}: ${text}`,
+  );
+}

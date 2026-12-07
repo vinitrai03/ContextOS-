@@ -24,6 +24,8 @@ export default function LiveMeetingPage() {
   const [speaker, setSpeaker] = useState<string | null>(null);
   const [msg, setMsg] = useState('');
   const [on, setOn] = useState({ mute: false, video: false, share: false });
+  const [micActive, setMicActive] = useState(false);
+  const [captionNote, setCaptionNote] = useState('');
   const [ending, setEnding] = useState(false);
   const [notesBusy, setNotesBusy] = useState(false);
   const [lkError, setLkError] = useState('');
@@ -45,11 +47,85 @@ export default function LiveMeetingPage() {
     return () => clearInterval(t);
   }, [id, status, data?.isHost, Boolean(data), setData]);
 
-  // Fetch LiveKit token only after admitted
+  // Use the LiveKit token bundled with meetingDetail, or fetch it once admitted
   useEffect(() => {
-    if (!admitted) return;
+    if (!admitted || lk) return;
+    if (data?.livekit) {
+      setLk(data.livekit);
+      return;
+    }
     api.meetingToken(id).then(setLk).catch((e) => setLkError((e as Error).message));
-  }, [id, admitted]);
+  }, [id, admitted, data?.livekit, lk]);
+
+  // Capture spoken audio via browser Web Speech API when admitted, AI notes are ON, and mic is active
+  const micListening = Boolean(lk?.configured ? micActive : on.mute);
+  useEffect(() => {
+    if (!admitted || !aiNotesActive || !micListening) {
+      setCaptionNote(aiNotesActive ? 'Unmute mic to capture live transcript' : 'AI notes paused');
+      return;
+    }
+    type SpeechRec = {
+      continuous: boolean;
+      interimResults: boolean;
+      lang: string;
+      onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
+      onend: (() => void) | null;
+      onerror: ((e: { error?: string }) => void) | null;
+      start: () => void;
+      stop: () => void;
+    };
+    const w = window as unknown as {
+      SpeechRecognition?: new () => SpeechRec;
+      webkitSpeechRecognition?: new () => SpeechRec;
+    };
+    const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!Ctor) {
+      setCaptionNote('Live voice captions require Chrome or Edge');
+      return;
+    }
+
+    let stopped = false;
+    const rec = new Ctor();
+    rec.continuous = true;
+    rec.interimResults = false;
+    rec.lang = typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en-US';
+    rec.onresult = (e) => {
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const res = e.results[i];
+        if (!res?.isFinal) continue;
+        const text = res[0]?.transcript?.trim();
+        if (text) api.sendTranscript(id, text).catch(() => {});
+      }
+    };
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        stopped = true;
+        setCaptionNote('Microphone permission needed for captions');
+      }
+    };
+    rec.onend = () => {
+      if (!stopped) {
+        try {
+          rec.start();
+        } catch {}
+      }
+    };
+    try {
+      rec.start();
+      setCaptionNote('Listening to your mic');
+    } catch {
+      setCaptionNote('Could not start voice captions');
+    }
+    return () => {
+      stopped = true;
+      rec.onresult = null;
+      rec.onend = null;
+      rec.onerror = null;
+      try {
+        rec.stop();
+      } catch {}
+    };
+  }, [id, admitted, aiNotesActive, micListening]);
 
   // Live stream from the backend (only after admitted)
   useEffect(() => {
@@ -63,9 +139,11 @@ export default function LiveMeetingPage() {
       } else if (ev.type === 'keypoint') setPoints((p) => [...p, ev.text]);
       else if (ev.type === 'action') setActions((a) => [...a, ev.text]);
       else if (ev.type === 'chat') setChat((c) => [...c, { from: ev.from, text: ev.text }]);
-      else if (ev.type === 'end') router.push(`/meetings/${id}/recap`);
+      else if (ev.type === 'end') {
+        es.close();
+        router.push(`/meetings/${id}/recap`);
+      }
     };
-    es.onerror = () => es.close();
     return () => es.close();
   }, [id, router, admitted]);
 
@@ -267,7 +345,7 @@ export default function LiveMeetingPage() {
         <div>
           {lk?.configured ? (
             <>
-              <VideoStage token={lk.token} url={lk.url} ending={ending} onEnd={end} />
+              <VideoStage token={lk.token} url={lk.url} ending={ending} onEnd={end} onMicChange={setMicActive} />
               <p className='lb' style={{ textAlign: 'center', marginTop: 8 }}>
                 The AI emails the notes to everyone when you end it
               </p>
@@ -297,7 +375,10 @@ export default function LiveMeetingPage() {
 
         <div className='ai'>
           <div className='card'>
-            <h2>AI is listening</h2>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 4 }}>
+              <h2 style={{ margin: 0 }}>AI is listening</h2>
+              {captionNote && <span className='lb'>{captionNote}</span>}
+            </div>
             <div className='tr' ref={trRef} aria-live='polite'>
               {lines.map((l) => (
                 <p key={l.id}>

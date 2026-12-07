@@ -67,6 +67,8 @@ export const api = {
   endMeeting: (id: string) => req<{ ok: true }>(`/meetings/${id}/end`, json('POST', {})),
   sendChat: (id: string, text: string) =>
     req<{ ok: true }>(`/meetings/${id}/chat`, json('POST', { text })),
+  sendTranscript: (id: string, text: string) =>
+    req<{ ok: true; paused?: boolean }>(`/meetings/${id}/transcript`, json('POST', { text })),
   recap: (id: string) => req<Recap>(`/meetings/${id}/recap`),
   /** Server-Sent Events stream: transcript, key points, action items, chat. */
   liveUrl: (id: string) => `${BASE}/meetings/${id}/live`,

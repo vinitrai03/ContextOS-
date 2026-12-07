@@ -26,7 +26,7 @@ import { AccessToken } from 'livekit-server-sdk';
 import { supabaseAdmin, supabaseServer } from '@/lib/supabase/server';
 import { fillTemplate, isEmailConfigured, sendEmails, type OutgoingEmail } from './email';
 import { parseRecipients } from './mock';
-import { aiDraftEmail, aiPickDecision, aiResolveInvitees, aiSummarizeMeeting, isAIConfigured } from './ai';
+import { aiDraftEmail, aiExtractLiveNote, aiPickDecision, aiResolveInvitees, aiSummarizeMeeting, isAIConfigured } from './ai';
 import type {
   BroadcastLog,
   CreateDecisionInput,
@@ -256,6 +256,7 @@ export async function handleReal(req: NextRequest, path: string[]) {
     if (a === 'meetings' && !b) return createMeeting(c);
     if (a === 'meetings' && b === 'join') return joinByCode(c);
     if (a === 'meetings' && b && d === 'chat') return chat(c, b);
+    if (a === 'meetings' && b && d === 'transcript') return addTranscript(c, b);
     if (a === 'meetings' && b && d === 'end') return endMeeting(c, b);
     if (a === 'meetings' && b && d === 'token') return livekitToken(c, b);
     if (a === 'meetings' && b && d === 'admit') return admitParticipant(c, b);
@@ -680,6 +681,57 @@ async function chat(c: Ctx, id: string) {
   if (!UUID.test(id)) return fail('Meeting not found', 404);
   const { error } = await c.db.from('chat_messages').insert({ meeting_id: id, user_id: c.user.id, sender_name: c.name, text: clean });
   if (error) return fail(error.code === '42501' ? 'Join the meeting before chatting.' : error.message, 403);
+  return ok({ ok: true });
+}
+
+/** Saves a live spoken transcript line and extracts any key point or action item into live_items. */
+async function addTranscript(c: Ctx, id: string) {
+  if (isRateLimited(c.user.id, 'addTranscript', 60, 60_000)) {
+    return fail('Too many transcript updates. Please wait a moment.', 429);
+  }
+  const m = await getMeeting(c, id);
+  if (!m) return fail('Meeting not found', 404);
+  if (m.status === 'past') return fail('This meeting has already ended.', 400);
+  if (m.automation?.notes === false) return ok({ ok: true, paused: true });
+
+  const admin = supabaseAdmin();
+  if (m.host_id !== c.user.id) {
+    const { data: me } = await admin
+      .from('meeting_participants')
+      .select('access_status')
+      .eq('meeting_id', id)
+      .or(`user_id.eq.${c.user.id},email.eq."${c.email.replace(/"/g, '')}"`)
+      .maybeSingle();
+    const st = (me as { access_status?: string } | null)?.access_status;
+    if (st !== 'admitted') return fail('Join the meeting before transcribing.', 403);
+  }
+
+  const { text } = (await c.req.json()) as { text?: string };
+  const clean = (text ?? '').trim().slice(0, 1000);
+  if (!clean) return fail('Transcript text is empty.');
+
+  const extracted = await aiExtractLiveNote(c.name, clean);
+  check(
+    await admin.from('transcript_lines').insert({
+      meeting_id: id,
+      speaker: c.name,
+      text: clean,
+      highlight: Boolean(extracted?.highlight),
+    }),
+  );
+
+  const items: { meeting_id: string; kind: 'keypoint' | 'action'; text: string }[] = [];
+  if (extracted?.keypoint?.trim()) {
+    items.push({ meeting_id: id, kind: 'keypoint', text: extracted.keypoint.trim().slice(0, 300) });
+  }
+  if (extracted?.action?.trim()) {
+    items.push({ meeting_id: id, kind: 'action', text: extracted.action.trim().slice(0, 300) });
+  }
+  if (items.length) {
+    const { error } = await admin.from('live_items').insert(items);
+    if (error) console.error('[live_items]', error.message);
+  }
+
   return ok({ ok: true });
 }
 

@@ -25,16 +25,22 @@ function RoomStage({
   onRetry,
   ending,
   onEnd,
+  onMicChange,
 }: {
   stageNote: string;
   connError: string;
   onRetry: () => void;
   ending: boolean;
   onEnd: () => void;
+  onMicChange?: (enabled: boolean) => void;
 }) {
   const connState = useConnectionState();
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled, isScreenShareEnabled } = useLocalParticipant();
   const [mediaError, setMediaError] = useState('');
+
+  useEffect(() => {
+    onMicChange?.(isMicrophoneEnabled);
+  }, [isMicrophoneEnabled, onMicChange]);
 
   const tracks = useTracks(
     [
@@ -165,11 +171,13 @@ const VideoStage = memo(function VideoStage({
   url,
   ending,
   onEnd,
+  onMicChange,
 }: {
   token: string;
   url: string;
   ending: boolean;
   onEnd: () => void;
+  onMicChange?: (enabled: boolean) => void;
 }) {
   const [room] = useState(() => new Room({ adaptiveStream: true, dynacast: true }));
   const [stageNote, setStageNote] = useState('Connecting signal…');
@@ -237,6 +245,7 @@ const VideoStage = memo(function VideoStage({
         onRetry={() => setAttempt((a) => a + 1)}
         ending={ending}
         onEnd={onEnd}
+        onMicChange={onMicChange}
       />
     </RoomContext.Provider>
   );

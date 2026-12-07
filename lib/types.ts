@@ -23,6 +23,7 @@ export type MeetingDetail = {
   accessStatus?: 'admitted' | 'pending' | 'denied';
   waiting?: WaitingPerson[];
   aiNotes?: boolean;
+  livekit?: LiveKitTokenResult;
 };
 
 export type Task = {
