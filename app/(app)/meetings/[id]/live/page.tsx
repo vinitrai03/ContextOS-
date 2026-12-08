@@ -88,8 +88,85 @@ export default function LiveMeetingPage() {
     };
     const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!Ctor) {
-      setCaptionNote('Live voice captions require Chrome or Edge');
-      return;
+      if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        setCaptionNote('Voice captions unavailable in this browser');
+        return;
+      }
+      let stopped = false;
+      let seq = 0;
+      let stream: MediaStream | null = null;
+      let recorder: MediaRecorder | null = null;
+      let chunkTimer: ReturnType<typeof setTimeout> | undefined;
+
+      const startChunk = () => {
+        if (stopped || !stream) return;
+        const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+          ? 'audio/webm;codecs=opus'
+          : MediaRecorder.isTypeSupported('audio/webm')
+            ? 'audio/webm'
+            : '';
+        const rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+        recorder = rec;
+        const chunks: Blob[] = [];
+        rec.ondataavailable = (ev) => {
+          if (ev.data.size > 0) chunks.push(ev.data);
+        };
+        rec.onstop = () => {
+          const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+          if (blob.size >= 512) {
+            api
+              .transcribeAudio(id, blob)
+              .then((res) => {
+                if (stopped) return;
+                if (!res.configured) {
+                  stopped = true;
+                  setCaptionNote('Add DEEPGRAM_API_KEY for Firefox/Safari captions');
+                  return;
+                }
+                const text = res.transcript?.trim();
+                if (text) {
+                  seq += 1;
+                  setLocalCaption({ text, final: true, seq });
+                  setLiveCaption({ speaker: 'You', text, final: true });
+                  recentFinalRef.current.add(text);
+                  setLines((l) => [...l, { id: `dg-${Date.now()}-${seq}`, speaker: 'You', text, highlight: false }]);
+                }
+              })
+              .catch(() => {});
+          }
+          if (!stopped) startChunk();
+        };
+        rec.start();
+        chunkTimer = setTimeout(() => {
+          if (rec.state === 'recording') rec.stop();
+        }, 3500);
+      };
+
+      navigator.mediaDevices
+        .getUserMedia({ audio: true })
+        .then((s) => {
+          if (stopped) {
+            s.getTracks().forEach((t) => t.stop());
+            return;
+          }
+          stream = s;
+          setCaptionNote('Listening (Deepgram)');
+          startChunk();
+        })
+        .catch(() => {
+          if (!stopped) setCaptionNote('Microphone permission needed for captions');
+        });
+
+      return () => {
+        stopped = true;
+        clearTimeout(chunkTimer);
+        if (recorder && recorder.state === 'recording') {
+          try {
+            recorder.stop();
+          } catch {}
+        }
+        stream?.getTracks().forEach((t) => t.stop());
+      };
     }
 
     let stopped = false;

@@ -257,6 +257,7 @@ export async function handleReal(req: NextRequest, path: string[]) {
     if (a === 'meetings' && b === 'join') return joinByCode(c);
     if (a === 'meetings' && b && d === 'chat') return chat(c, b);
     if (a === 'meetings' && b && d === 'transcript') return addTranscript(c, b);
+    if (a === 'meetings' && b && d === 'transcribe') return transcribeAudio(c, b);
     if (a === 'meetings' && b && d === 'end') return endMeeting(c, b);
     if (a === 'meetings' && b && d === 'token') return livekitToken(c, b);
     if (a === 'meetings' && b && d === 'admit') return admitParticipant(c, b);
@@ -684,15 +685,14 @@ async function chat(c: Ctx, id: string) {
   return ok({ ok: true });
 }
 
-/** Saves a live spoken transcript line and extracts any key point or action item into live_items. */
-async function addTranscript(c: Ctx, id: string) {
+async function requireTranscriber(c: Ctx, id: string) {
   if (isRateLimited(c.user.id, 'addTranscript', 60, 60_000)) {
-    return fail('Too many transcript updates. Please wait a moment.', 429);
+    return { err: fail('Too many transcript updates. Please wait a moment.', 429) };
   }
   const m = await getMeeting(c, id);
-  if (!m) return fail('Meeting not found', 404);
-  if (m.status === 'past') return fail('This meeting has already ended.', 400);
-  if (m.automation?.notes === false) return ok({ ok: true, paused: true });
+  if (!m) return { err: fail('Meeting not found', 404) };
+  if (m.status === 'past') return { err: fail('This meeting has already ended.', 400) };
+  if (m.automation?.notes === false) return { paused: true as const };
 
   const admin = supabaseAdmin();
   if (m.host_id !== c.user.id) {
@@ -703,19 +703,18 @@ async function addTranscript(c: Ctx, id: string) {
       .or(`user_id.eq.${c.user.id},email.eq."${c.email.replace(/"/g, '')}"`)
       .maybeSingle();
     const st = (me as { access_status?: string } | null)?.access_status;
-    if (st !== 'admitted') return fail('Join the meeting before transcribing.', 403);
+    if (st !== 'admitted') return { err: fail('Join the meeting before transcribing.', 403) };
   }
+  return { admin };
+}
 
-  const { text } = (await c.req.json()) as { text?: string };
-  const clean = (text ?? '').trim().slice(0, 1000);
-  if (!clean) return fail('Transcript text is empty.');
-
+async function saveTranscriptLine(admin: ReturnType<typeof supabaseAdmin>, id: string, speaker: string, clean: string) {
   const inserted = check(
     await admin
       .from('transcript_lines')
       .insert({
         meeting_id: id,
-        speaker: c.name,
+        speaker,
         text: clean,
         highlight: false,
       })
@@ -726,7 +725,7 @@ async function addTranscript(c: Ctx, id: string) {
   if (clean.length >= 25) {
     after(async () => {
       try {
-        const extracted = await aiExtractLiveNote(c.name, clean);
+        const extracted = await aiExtractLiveNote(speaker, clean);
         if (!extracted) return;
         if (extracted.highlight) {
           await admin.from('transcript_lines').update({ highlight: true }).eq('id', inserted.id);
@@ -747,8 +746,57 @@ async function addTranscript(c: Ctx, id: string) {
       }
     });
   }
+}
 
+/** Saves a live spoken transcript line and extracts any key point or action item into live_items. */
+async function addTranscript(c: Ctx, id: string) {
+  const gate = await requireTranscriber(c, id);
+  if ('err' in gate) return gate.err;
+  if ('paused' in gate) return ok({ ok: true, paused: true });
+
+  const { text } = (await c.req.json()) as { text?: string };
+  const clean = (text ?? '').trim().slice(0, 1000);
+  if (!clean) return fail('Transcript text is empty.');
+
+  await saveTranscriptLine(gate.admin, id, c.name, clean);
   return ok({ ok: true });
+}
+
+/** Cross-browser fallback: transcribes a recorded audio chunk using Deepgram Nova-2. */
+async function transcribeAudio(c: Ctx, id: string) {
+  const key = process.env.DEEPGRAM_API_KEY ?? '';
+  if (!key || /^your-/i.test(key)) {
+    return ok({ ok: true, transcript: '', configured: false });
+  }
+  const gate = await requireTranscriber(c, id);
+  if ('err' in gate) return gate.err;
+  if ('paused' in gate) return ok({ ok: true, transcript: '', paused: true, configured: true });
+
+  const form = await c.req.formData();
+  const audio = form.get('audio');
+  if (!(audio instanceof File)) return fail('No audio chunk received.');
+  if (audio.size < 256) return ok({ ok: true, transcript: '', configured: true });
+  if (audio.size > 5 * 1024 * 1024) return fail('Audio chunk too large.');
+
+  const buf = await audio.arrayBuffer();
+  const res = await fetch('https://api.deepgram.com/v1/listen?model=nova-2&smart_format=true&punctuate=true', {
+    method: 'POST',
+    headers: {
+      Authorization: `Token ${key}`,
+      'Content-Type': audio.type || 'audio/webm',
+    },
+    body: buf,
+  });
+  if (!res.ok) {
+    console.error('[deepgram]', res.status, await res.text().catch(() => ''));
+    return ok({ ok: false, transcript: '', configured: true });
+  }
+  const data = (await res.json()) as {
+    results?: { channels?: { alternatives?: { transcript?: string }[] }[] };
+  };
+  const clean = (data.results?.channels?.[0]?.alternatives?.[0]?.transcript ?? '').trim().slice(0, 1000);
+  if (clean) await saveTranscriptLine(gate.admin, id, c.name, clean);
+  return ok({ ok: true, transcript: clean, configured: true });
 }
 
 /** Records whether the signed-in user can attend a meeting (yes / no). */
