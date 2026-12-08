@@ -96,11 +96,6 @@ export default function BroadcastPage() {
             />
             <span>{fileName || 'Drop an Excel or CSV file here, or click to choose'}</span>
           </label>
-          <p style={{ textAlign: 'center', margin: '12px 0 0' }}>
-            <button className='btn o s' type='button' onClick={() => load('sample-students.xlsx', api.sampleRecipients)}>
-              Use sample list
-            </button>
-          </p>
           {recipients.length > 0 && (
             <>
               <table>
