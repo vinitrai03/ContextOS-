@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
 import { supabaseAdmin } from '@/lib/supabase/server';
 import { isAIConfigured, aiProvider } from '@/lib/server/ai';
-import { isEmailConfigured } from '@/lib/server/email';
+import { emailProvider } from '@/lib/server/email';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -38,7 +38,7 @@ export async function GET() {
       services: {
         database,
         ai: isAIConfigured ? aiProvider : 'unconfigured',
-        email: isEmailConfigured ? 'configured' : 'unconfigured',
+        email: emailProvider,
         video: livekit ? 'livekit' : 'unconfigured',
       },
       ...(dbError ? { error: dbError } : {}),
