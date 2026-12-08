@@ -458,7 +458,7 @@ async function createMeeting(c: Ctx) {
     .limit(1);
   if (conflicts?.length) {
     const cf = conflicts[0] as { title: string; starts_at: string };
-    const tStr = new Date(cf.starts_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    const tStr = new Date(cf.starts_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
     steps.push(`Heads up: overlaps with "${cf.title}" (${tStr})`);
   }
   if (resolvedByAI) steps.push(`The AI worked out who "${groupText.slice(0, 60)}" means`);
@@ -473,7 +473,7 @@ async function createMeeting(c: Ctx) {
   let invited = 0;
   if (input.automation?.invitations && invitees.length) {
     if (isEmailConfigured) {
-      const when = startsAt.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+      const when = startsAt.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
       const subject = `Invitation: ${title}`;
       const rsvpLine = input.automation?.replies ? `\nConfirm your attendance: ${c.req.nextUrl.origin}/meetings` : '';
       const mails: OutgoingEmail[] = invitees.map((to) => ({
