@@ -42,7 +42,8 @@ export default function NewMeetingPage() {
     setBusy(true);
     setError('');
     try {
-      const res = await api.createMeeting({ title, when, startsAt: startsAt || undefined, invite: invite.trim(), access, automation });
+      const isoStart = when === 'later' && startsAt ? new Date(startsAt).toISOString() : undefined;
+      const res = await api.createMeeting({ title, when, startsAt: isoStart, invite: invite.trim(), access, automation });
       setShown(0);
       setResult(res);
     } catch (e) {

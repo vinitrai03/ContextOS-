@@ -53,7 +53,8 @@ export default function BroadcastPage() {
       return;
     }
     setState('sending');
-    const res = await run(() => api.sendBroadcast(draft, recipients, sendWhen === 'later' ? scheduledAt : undefined));
+    const isoSchedule = sendWhen === 'later' ? new Date(scheduledAt).toISOString() : undefined;
+    const res = await run(() => api.sendBroadcast(draft, recipients, isoSchedule));
     if (res) {
       setSentCount(res.scheduled ? recipients.length : res.sent);
       setState(res.scheduled ? 'scheduled' : 'sent');

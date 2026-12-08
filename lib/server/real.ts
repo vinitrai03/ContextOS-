@@ -161,6 +161,11 @@ function toTask(t: TaskRow, myEmail: string, source?: string): Task {
   };
 }
 
+function parseInputDate(raw: string) {
+  const hasTz = /(Z|[+-]\d{2}:\d{2})$/i.test(raw.trim());
+  return new Date(hasTz ? raw.trim() : `${raw.trim()}+05:30`);
+}
+
 function makeCode() {
   const r = (n: number) => Array.from({ length: n }, () => 'abcdefghijklmnopqrstuvwxyz'[Math.floor(Math.random() * 26)]).join('');
   return `${r(3)}-${r(4)}-${r(3)}`;
@@ -360,7 +365,7 @@ async function createMeeting(c: Ctx) {
   const input = (await c.req.json()) as CreateMeetingInput;
   const title = (input.title ?? '').trim().slice(0, 200) || 'Untitled meeting';
   const later = input.when === 'later' && input.startsAt;
-  const startsAt = later ? new Date(input.startsAt!) : new Date();
+  const startsAt = later ? parseInputDate(input.startsAt!) : new Date();
   if (Number.isNaN(startsAt.getTime())) return fail('That start time is not a valid date.');
 
   // Insert with a fresh code; retry if the code is already taken
@@ -1227,7 +1232,7 @@ async function sendBroadcast(c: Ctx) {
   if (!isEmailConfigured) return fail('Email is not set up yet. Add EMAIL_USER and EMAIL_PASS to .env.local.', 503);
 
   if (scheduledAt) {
-    const when = new Date(scheduledAt);
+    const when = parseInputDate(scheduledAt);
     if (Number.isNaN(when.getTime()) || when.getTime() <= Date.now()) {
       return fail('Pick a valid future date and time to schedule this broadcast.');
     }
