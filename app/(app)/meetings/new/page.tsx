@@ -4,8 +4,6 @@ import Link from 'next/link';
 import { api } from '@/lib/api';
 import type { CreateMeetingInput, CreateMeetingResult } from '@/lib/types';
 
-const SHORTCUTS = ['CSE third year (212 students)', 'All faculty (38 people)', 'Placement cell (6 people)'];
-
 const AUTOMATION: { key: keyof CreateMeetingInput['automation']; title: string; note: string }[] = [
   { key: 'invitations', title: 'Write and send the invitations', note: 'By email, to everyone you named' },
   { key: 'replies', title: 'Collect replies', note: "Who can attend and who can't" },
@@ -21,7 +19,7 @@ const ACCESS: { key: keyof CreateMeetingInput['access']; title: string; note: st
 ];
 
 export default function NewMeetingPage() {
-  const [title, setTitle] = useState('Placement briefing');
+  const [title, setTitle] = useState('');
   const [when, setWhen] = useState<'now' | 'later'>('now');
   const [startsAt, setStartsAt] = useState('');
   const [invite, setInvite] = useState('');
@@ -44,7 +42,7 @@ export default function NewMeetingPage() {
     setBusy(true);
     setError('');
     try {
-      const res = await api.createMeeting({ title, when, startsAt: startsAt || undefined, invite: invite.trim() || SHORTCUTS[0], access, automation });
+      const res = await api.createMeeting({ title, when, startsAt: startsAt || undefined, invite: invite.trim(), access, automation });
       setShown(0);
       setResult(res);
     } catch (e) {
@@ -83,7 +81,7 @@ export default function NewMeetingPage() {
           <div className='card'>
             <h2>Meeting details</h2>
             <label className='lb' htmlFor='mt'>Title</label>
-            <input className='in' id='mt' value={title} onChange={(e) => setTitle(e.target.value)} style={{ margin: '6px 0 18px' }} />
+            <input className='in' id='mt' value={title} onChange={(e) => setTitle(e.target.value)} placeholder='Team sync, Project review…' style={{ margin: '6px 0 18px' }} />
             <div className='lb'>When</div>
             <div className='seg'>
               <button type='button' aria-pressed={when === 'now'} onClick={() => setWhen('now')}>Start now</button>
@@ -98,14 +96,9 @@ export default function NewMeetingPage() {
               id='who'
               value={invite}
               onChange={(e) => setInvite(e.target.value)}
-              placeholder='Tell the AI, like “all CSE third year”, or paste emails'
+              placeholder='Paste email addresses (comma or space separated)'
               style={{ margin: '6px 0 10px' }}
             />
-            <div className='chips'>
-              {SHORTCUTS.map((s) => (
-                <button key={s} type='button' onClick={() => setInvite(s)}>{s.replace(/ \(.*\)/, '')}</button>
-              ))}
-            </div>
             {error && <p className='err'>{error}</p>}
             <button className='btn' type='button' onClick={create} disabled={busy} style={{ marginTop: 22 }}>
               {busy ? 'Creating…' : 'Create meeting and invite everyone →'}

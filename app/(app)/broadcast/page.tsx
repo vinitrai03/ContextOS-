@@ -9,9 +9,7 @@ export default function BroadcastPage() {
   const { data: logs, setData: setLogs } = useAsync(api.broadcastLogs);
   const [recipients, setRecipients] = useState<Recipient[]>([]);
   const [fileName, setFileName] = useState('');
-  const [instruction, setInstruction] = useState(
-    'Tell all students about the Infosys placement drive on 12 November in the main auditorium. Ask them to confirm by Friday and send resumes to the placement cell by Thursday.'
-  );
+  const [instruction, setInstruction] = useState('');
   const [draft, setDraft] = useState<EmailDraft | null>(null);
   const [sendWhen, setSendWhen] = useState<'now' | 'later'>('now');
   const [scheduledAt, setScheduledAt] = useState('');
@@ -76,8 +74,8 @@ export default function BroadcastPage() {
         <em>One instruction.</em>
       </h1>
       <p className='lede'>
-        Upload your Excel list, tell the AI what to say, and it writes a personal email for every student and sends
-        them.
+        Upload your Excel or CSV list, tell the AI what to say, and it writes a personal email for every recipient and
+        sends them.
       </p>
       {error && <p className='err'>{error}</p>}
 
@@ -108,7 +106,7 @@ export default function BroadcastPage() {
                   ))}
                 </tbody>
               </table>
-              <p className='lb' style={{ margin: '12px 0 0' }}>{recipients.length} students found</p>
+              <p className='lb' style={{ margin: '12px 0 0' }}>{recipients.length} {recipients.length === 1 ? 'recipient' : 'recipients'} found</p>
             </>
           )}
         </div>
@@ -116,7 +114,12 @@ export default function BroadcastPage() {
         <div className='card step'>
           <div className='n'>2</div>
           <h2>Tell the AI</h2>
-          <textarea value={instruction} onChange={(e) => setInstruction(e.target.value)} aria-label='Instruction for the AI' />
+          <textarea
+            value={instruction}
+            onChange={(e) => setInstruction(e.target.value)}
+            placeholder='Tell the AI what this email is about, key dates, and any action needed…'
+            aria-label='Instruction for the AI'
+          />
           <p style={{ margin: '12px 0 0' }}>
             <button className='btn' type='button' onClick={writeEmails} disabled={!recipients.length || !instruction.trim() || state === 'drafting' || state === 'sending'}>
               {state === 'drafting' ? 'Writing…' : 'Write the emails'}
