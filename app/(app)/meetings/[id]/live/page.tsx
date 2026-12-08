@@ -94,11 +94,15 @@ export default function LiveMeetingPage() {
 
     let stopped = false;
     let seq = 0;
+    let restartTimer: ReturnType<typeof setTimeout> | undefined;
+    let errorDelay = 250;
     const rec = new Ctor();
     rec.continuous = true;
     rec.interimResults = true;
     rec.lang = typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en-US';
     rec.onresult = (e) => {
+      errorDelay = 250;
+      setCaptionNote('Listening to your mic');
       let interim = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const res = e.results[i];
@@ -129,29 +133,46 @@ export default function LiveMeetingPage() {
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
         stopped = true;
         setCaptionNote('Microphone permission needed for captions');
+      } else if (e.error === 'network' || e.error === 'audio-capture') {
+        errorDelay = 1200;
+        setCaptionNote(e.error === 'network' ? 'Speech service reconnecting…' : 'Mic busy — retrying captions…');
       }
     };
     rec.onend = () => {
-      if (!stopped) {
+      if (stopped) return;
+      clearTimeout(restartTimer);
+      restartTimer = setTimeout(() => {
+        if (stopped) return;
         try {
           rec.start();
-        } catch { }
-      }
+          setCaptionNote('Listening to your mic');
+        } catch {}
+      }, errorDelay);
     };
     try {
       rec.start();
       setCaptionNote('Listening to your mic');
     } catch {
-      setCaptionNote('Could not start voice captions');
+      setCaptionNote('Retrying voice captions…');
+      restartTimer = setTimeout(() => {
+        if (stopped) return;
+        try {
+          rec.start();
+          setCaptionNote('Listening to your mic');
+        } catch {
+          setCaptionNote('Could not start voice captions');
+        }
+      }, 400);
     }
     return () => {
       stopped = true;
+      clearTimeout(restartTimer);
       rec.onresult = null;
       rec.onend = null;
       rec.onerror = null;
       try {
         rec.stop();
-      } catch { }
+      } catch {}
     };
   }, [id, admitted, aiNotesActive, micListening]);
 
@@ -474,6 +495,12 @@ export default function LiveMeetingPage() {
                     ))}
                   </p>
                 ))}
+              {liveCaption && !liveCaption.final && (
+                <p style={{ color: 'var(--mut)', fontStyle: 'italic' }}>
+                  <b>{liveCaption.speaker}</b>
+                  {liveCaption.text}
+                </p>
+              )}
             </div>
           </div>
           <div className='card'>
