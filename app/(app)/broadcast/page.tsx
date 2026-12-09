@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import Link from 'next/link';
 import { api } from '@/lib/api';
 import { useAsync } from '@/lib/useAsync';
 import { when } from '@/lib/format';
@@ -13,6 +14,10 @@ export default function BroadcastPage() {
   const [draft, setDraft] = useState<EmailDraft | null>(null);
   const [sendWhen, setSendWhen] = useState<'now' | 'later'>('now');
   const [scheduledAt, setScheduledAt] = useState('');
+  const [attachMeeting, setAttachMeeting] = useState(false);
+  const [meetingTitle, setMeetingTitle] = useState('');
+  const [meetingStartsAt, setMeetingStartsAt] = useState('');
+  const [createdMeeting, setCreatedMeeting] = useState<{ id: string; code: string; joinUrl: string } | null>(null);
   const [state, setState] = useState<'idle' | 'drafting' | 'sending' | 'sent' | 'scheduled'>('idle');
   const [error, setError] = useState('');
   const [sentCount, setSentCount] = useState(0);
@@ -48,15 +53,23 @@ export default function BroadcastPage() {
 
   const send = async () => {
     if (!draft) return;
+    if (attachMeeting && !meetingStartsAt) {
+      setError('Pick a date and time for the ContextOS meeting.');
+      return;
+    }
     if (sendWhen === 'later' && !scheduledAt) {
       setError('Pick a date and time to schedule this broadcast.');
       return;
     }
     setState('sending');
     const isoSchedule = sendWhen === 'later' ? new Date(scheduledAt).toISOString() : undefined;
-    const res = await run(() => api.sendBroadcast(draft, recipients, isoSchedule));
+    const meetingOpt = attachMeeting
+      ? { title: meetingTitle.trim() || undefined, startsAt: new Date(meetingStartsAt).toISOString() }
+      : undefined;
+    const res = await run(() => api.sendBroadcast(draft, recipients, isoSchedule, meetingOpt));
     if (res) {
       setSentCount(res.scheduled ? recipients.length : res.sent);
+      setCreatedMeeting(res.meeting ?? null);
       setState(res.scheduled ? 'scheduled' : 'sent');
       api.broadcastLogs().then(setLogs).catch(() => {});
     }
@@ -158,8 +171,39 @@ export default function BroadcastPage() {
                   <div className='mail' style={{ marginTop: 8 }}>{preview}</div>
                 </details>
               )}
-              <p className='lb' style={{ margin: '12px 0 0' }}>Each student gets their own name in the email.</p>
-              <div className='lb' style={{ marginTop: 14 }}>When</div>
+              <p className='lb' style={{ margin: '12px 0 0' }}>Each recipient gets their own name in the email.</p>
+              <label className='opt' style={{ marginTop: 14 }}>
+                <input
+                  type='checkbox'
+                  checked={attachMeeting}
+                  onChange={(e) => setAttachMeeting(e.target.checked)}
+                  disabled={state === 'sending' || state === 'sent' || state === 'scheduled'}
+                />
+                <div>
+                  Create &amp; attach a ContextOS meeting
+                  <small>Adds everyone to the invite list and appends the join link &amp; code</small>
+                </div>
+              </label>
+              {attachMeeting && (
+                <div style={{ display: 'grid', gap: 8, marginBottom: 8 }}>
+                  <input
+                    className='in'
+                    value={meetingTitle}
+                    onChange={(e) => setMeetingTitle(e.target.value)}
+                    placeholder='Meeting title (optional — defaults to subject)'
+                    disabled={state === 'sending' || state === 'sent' || state === 'scheduled'}
+                  />
+                  <input
+                    className='in'
+                    type='datetime-local'
+                    value={meetingStartsAt}
+                    onChange={(e) => setMeetingStartsAt(e.target.value)}
+                    disabled={state === 'sending' || state === 'sent' || state === 'scheduled'}
+                    aria-label='Meeting date and time'
+                  />
+                </div>
+              )}
+              <div className='lb' style={{ marginTop: 14 }}>When to send email</div>
               <div className='seg'>
                 <button type='button' aria-pressed={sendWhen === 'now'} onClick={() => setSendWhen('now')} disabled={state === 'sending' || state === 'sent' || state === 'scheduled'}>
                   Send now
@@ -196,6 +240,14 @@ export default function BroadcastPage() {
             <p style={{ margin: '12px 0 0' }}>
               <b>Scheduled for {sentCount} recipients.</b>
             </p>
+          )}
+          {createdMeeting && (
+            <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+              <div className='lb'>Meeting scheduled · Code: <b style={{ color: 'var(--fg)' }}>{createdMeeting.code}</b></div>
+              <div style={{ marginTop: 8 }}>
+                <Link className='btn o s' href={`/meetings/${createdMeeting.id}/live`}>Open meeting →</Link>
+              </div>
+            </div>
           )}
         </div>
       </div>

@@ -29,6 +29,7 @@ import { parseRecipients } from './mock';
 import { aiDraftEmail, aiExtractLiveNote, aiPickDecision, aiResolveInvitees, aiSummarizeMeeting, isAIConfigured } from './ai';
 import type {
   BroadcastLog,
+  BroadcastMeetingInput,
   CreateDecisionInput,
   CreateMeetingInput,
   CreateMeetingResult,
@@ -1220,16 +1221,84 @@ async function sendBroadcast(c: Ctx) {
   if (isRateLimited(c.user.id, 'sendBroadcast', 5, 60_000)) {
     return fail('Too many broadcast sends. Please wait a minute.', 429);
   }
-  const { draft, recipients, scheduledAt } = (await c.req.json()) as {
+  const { draft, recipients, scheduledAt, meeting } = (await c.req.json()) as {
     draft?: EmailDraft;
     recipients?: Recipient[];
     scheduledAt?: string;
+    meeting?: BroadcastMeetingInput;
   };
   if (!draft?.subject?.trim() || !draft.body?.trim()) return fail('The email needs a subject and a message.');
   const list = (recipients ?? []).filter((r) => /\S+@\S+\.\S+/.test(r.email ?? ''));
   if (!list.length) return fail('There is nobody to send to.');
   if (list.length > 2000) return fail('Send to at most 2,000 people at a time.');
   if (!isEmailConfigured) return fail('Email is not set up yet. Add EMAIL_USER and EMAIL_PASS to .env.local.', 503);
+
+  let finalBody = draft.body;
+  let attachedMeeting: SendResult['meeting'];
+  if (meeting?.startsAt) {
+    const meetingAt = parseInputDate(meeting.startsAt);
+    if (Number.isNaN(meetingAt.getTime())) return fail('Pick a valid date and time for the meeting.');
+    const mTitle = (meeting.title ?? '').trim().slice(0, 200) || draft.subject.trim().slice(0, 200);
+    let created: MeetingRow | null = null;
+    for (let i = 0; i < 5 && !created; i++) {
+      const res = await c.db
+        .from('meetings')
+        .insert({
+          title: mTitle,
+          code: makeCode(),
+          starts_at: meetingAt.toISOString(),
+          status: meetingAt.getTime() <= Date.now() + 60_000 ? 'live' : 'upcoming',
+          host_id: c.user.id,
+          require_sign_in: true,
+          waiting_room: false,
+          expire_link: true,
+          automation: { invitations: false, replies: true, reminders: true, notes: true, emailNotes: true },
+        })
+        .select('*')
+        .single();
+      if (res.error && res.error.code !== '23505') throw new Error(res.error.message);
+      created = (res.data as MeetingRow) ?? null;
+    }
+    if (!created) throw new Error('Could not create a meeting code. Please try again.');
+
+    const seenEmails = new Set<string>([c.email]);
+    const people = [
+      {
+        meeting_id: created.id,
+        user_id: c.user.id,
+        email: c.email,
+        name: c.name,
+        initials: initialsOf(c.name),
+        role: 'host',
+        access_status: 'admitted',
+        rsvp: 'yes',
+      },
+    ];
+    for (const r of list) {
+      const em = r.email.trim().toLowerCase();
+      if (!em || seenEmails.has(em)) continue;
+      seenEmails.add(em);
+      const n = (r.name || nameFromEmail(em)).trim();
+      people.push({
+        meeting_id: created.id,
+        user_id: null as unknown as string,
+        email: em,
+        name: n,
+        initials: initialsOf(n),
+        role: 'attendee',
+        access_status: 'admitted',
+        rsvp: 'pending',
+      });
+    }
+    check(await c.db.from('meeting_participants').upsert(people, { onConflict: 'meeting_id,email', ignoreDuplicates: true }));
+
+    const joinUrl = `${c.req.nextUrl.origin}/meetings/${created.id}/live`;
+    const whenStr = meetingAt.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
+    attachedMeeting = { id: created.id, code: created.code, joinUrl };
+    if (!finalBody.includes(joinUrl)) {
+      finalBody = `${finalBody.trimEnd()}\n\nMeeting: ${mTitle}\nWhen: ${whenStr}\nJoin here: ${joinUrl}\nMeeting code: ${created.code}`;
+    }
+  }
 
   if (scheduledAt) {
     const when = parseInputDate(scheduledAt);
@@ -1240,7 +1309,7 @@ async function sendBroadcast(c: Ctx) {
       await c.db.from('broadcasts').insert({
         title: draft.subject.slice(0, 200),
         subject: draft.subject,
-        body: draft.body,
+        body: finalBody,
         audience: `${list.length} recipients`,
         recipients_count: list.length,
         recipients: list,
@@ -1249,13 +1318,19 @@ async function sendBroadcast(c: Ctx) {
         created_by: c.user.id,
       }),
     );
-    return ok({ sent: 0, failed: 0, scheduled: true, scheduledAt: when.toISOString() } satisfies SendResult);
+    return ok({
+      sent: 0,
+      failed: 0,
+      scheduled: true,
+      scheduledAt: when.toISOString(),
+      ...(attachedMeeting ? { meeting: attachedMeeting } : {}),
+    } satisfies SendResult);
   }
 
   const bc = check(
     await c.db
       .from('broadcasts')
-      .insert({ title: draft.subject.slice(0, 200), subject: draft.subject, body: draft.body, audience: `${list.length} recipients`, recipients_count: 0, status: 'draft', created_by: c.user.id })
+      .insert({ title: draft.subject.slice(0, 200), subject: draft.subject, body: finalBody, audience: `${list.length} recipients`, recipients_count: 0, status: 'draft', created_by: c.user.id })
       .select('id')
       .single(),
   ) as { id: string };
@@ -1264,7 +1339,7 @@ async function sendBroadcast(c: Ctx) {
     list.map((r) => {
       const vars: Record<string, string> = { name: (r.name || nameFromEmail(r.email)).split(' ')[0] };
       for (const [k, v] of Object.entries(r.extra ?? {})) vars[k.toLowerCase()] = v;
-      return { to: r.email.trim(), subject: fillTemplate(draft.subject, vars), text: fillTemplate(draft.body, vars) };
+      return { to: r.email.trim(), subject: fillTemplate(draft.subject, vars), text: fillTemplate(finalBody, vars) };
     }),
   );
   await logEmails('broadcast', bc.id, c.user.id, draft.subject, results);
@@ -1274,7 +1349,7 @@ async function sendBroadcast(c: Ctx) {
     .update({ recipients_count: sent, status: sent ? 'sent' : 'draft', sent_at: new Date().toISOString() })
     .eq('id', bc.id);
 
-  const data: SendResult = { sent, failed: results.length - sent };
+  const data: SendResult = { sent, failed: results.length - sent, ...(attachedMeeting ? { meeting: attachedMeeting } : {}) };
   return ok(data);
 }
 

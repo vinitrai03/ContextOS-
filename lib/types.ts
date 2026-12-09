@@ -86,7 +86,14 @@ export type LiveEvent =
 
 export type Recipient = { name: string; email: string; extra?: Record<string, string> };
 export type EmailDraft = { subject: string; body: string }; // body may contain {{name}}
-export type SendResult = { sent: number; failed: number; scheduled?: boolean; scheduledAt?: string };
+export type BroadcastMeetingInput = { title?: string; startsAt: string };
+export type SendResult = {
+  sent: number;
+  failed: number;
+  scheduled?: boolean;
+  scheduledAt?: string;
+  meeting?: { id: string; code: string; joinUrl: string };
+};
 
 export type RecentDecision = { id: string; question: string; decision: string; meeting: string };
 

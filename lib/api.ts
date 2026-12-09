@@ -1,5 +1,6 @@
 import type {
   BroadcastLog,
+  BroadcastMeetingInput,
   CreateDecisionInput,
   CreateMeetingInput,
   CreateMeetingResult,
@@ -99,8 +100,8 @@ export const api = {
   },
   draftEmail: (instruction: string, recipients: Recipient[]) =>
     req<EmailDraft>('/broadcast/draft', json('POST', { instruction, recipients })),
-  sendBroadcast: (draft: EmailDraft, recipients: Recipient[], scheduledAt?: string) =>
-    req<SendResult>('/broadcast/send', json('POST', { draft, recipients, scheduledAt })),
+  sendBroadcast: (draft: EmailDraft, recipients: Recipient[], scheduledAt?: string, meeting?: BroadcastMeetingInput) =>
+    req<SendResult>('/broadcast/send', json('POST', { draft, recipients, scheduledAt, meeting })),
 
   // Knowledge
   suggestions: () => req<string[]>('/knowledge/suggestions'),
