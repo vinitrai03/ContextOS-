@@ -316,6 +316,7 @@ export async function handleMock(req: NextRequest, path: string[]) {
       if (a === 'meetings' && b && c === 'transcribe') return ok({ ok: true, transcript: '', configured: false });
       if (a === 'meetings' && b && c === 'token') return ok({ configured: false });
       if (a === 'meetings' && b && c === 'admit') return ok({ ok: true });
+      if (a === 'meetings' && b && c === 'moderate') return ok({ ok: true });
       if (a === 'meetings' && b && c === 'rsvp') {
         const { rsvp } = (await req.json()) as { rsvp?: 'yes' | 'no' };
         const meeting = meetings.find((m) => m.id === b);

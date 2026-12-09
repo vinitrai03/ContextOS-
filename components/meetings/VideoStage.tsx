@@ -10,7 +10,7 @@ import {
   VideoTrack,
 } from '@livekit/components-react';
 import { ConnectionState, DisconnectReason, Room, RoomEvent, Track } from 'livekit-client';
-import { Captions, Maximize2, Mic, MicOff, Minimize2, MonitorUp, PanelRight, Pin, PinOff, Video, VideoOff } from 'lucide-react';
+import { Captions, Maximize2, Mic, MicOff, Minimize2, MonitorUp, PanelRight, Pin, PinOff, UserX, Video, VideoOff } from 'lucide-react';
 
 function initialsOf(name: string) {
   const parts = name.trim().split(/[\s._-]+/).filter(Boolean);
@@ -33,6 +33,8 @@ function RoomStage({
   onToggleRail,
   isFullscreen,
   onToggleFullscreen,
+  isHost,
+  onModerate,
 }: {
   stageNote: string;
   connError: string;
@@ -47,6 +49,8 @@ function RoomStage({
   onToggleRail: () => void;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
+  isHost?: boolean;
+  onModerate?: (action: 'mute' | 'mute_all' | 'remove', identity?: string) => Promise<void> | void;
 }) {
   const connState = useConnectionState();
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled, isScreenShareEnabled } = useLocalParticipant();
@@ -161,6 +165,16 @@ function RoomStage({
   const spotIsLocal = spotParticipant?.identity === localParticipant.identity;
   const spotIsScreen = spotlightTrack?.source === Track.Source.ScreenShare;
   const spotName = spotParticipant ? (spotIsLocal ? 'You' : spotParticipant.name || spotParticipant.identity || 'Participant') : 'Waiting';
+  const hasRemote = tracks.some((t) => t.participant.identity !== localParticipant.identity);
+  const isParticipantHost = (p: NonNullable<typeof spotParticipant>) => {
+    if (isHost && p.identity === localParticipant.identity) return true;
+    try {
+      return Boolean((JSON.parse(p.metadata || '{}') as { isHost?: boolean }).isHost);
+    } catch {
+      return false;
+    }
+  };
+  const spotIsHost = spotParticipant ? isParticipantHost(spotParticipant) : false;
 
   return (
     <>
@@ -168,6 +182,11 @@ function RoomStage({
         <div className={`sw-spotlight ${spotParticipant?.isSpeaking ? 'sp' : ''}`}>
           {renderTileMedia(spotlightTrack, true)}
           <div className='sw-spot-badge'>
+            {spotIsHost && (
+              <span style={{ background: '#FAFAFA', color: '#0A0A0A', padding: '1px 7px', borderRadius: 99, fontSize: 10, fontWeight: 700 }}>
+                Host
+              </span>
+            )}
             <span>{spotIsScreen ? 'Screen share' : pinnedKey === spotlightKey ? 'Pinned' : spotParticipant?.isSpeaking ? 'Speaking' : 'Spotlight'}</span>
             {pinnedKey === spotlightKey && (
               <button
@@ -180,6 +199,26 @@ function RoomStage({
               </button>
             )}
           </div>
+          {isHost && onModerate && spotParticipant && !spotIsLocal && (
+            <div style={{ position: 'absolute', top: 14, right: 14, display: 'flex', gap: 6, zIndex: 2 }}>
+              <button
+                type='button'
+                onClick={() => onModerate('mute', spotParticipant.identity)}
+                style={{ background: 'rgba(10,10,10,.78)', color: '#FAFAFA', border: '1px solid rgba(255,255,255,.22)', borderRadius: 99, padding: '5px 10px', fontSize: 11, fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                title='Mute participant'
+              >
+                <MicOff size={12} /> Mute
+              </button>
+              <button
+                type='button'
+                onClick={() => onModerate('remove', spotParticipant.identity)}
+                style={{ background: 'rgba(229,72,77,.88)', color: '#FAFAFA', border: 0, borderRadius: 99, padding: '5px 10px', fontSize: 11, fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                title='Remove participant'
+              >
+                <UserX size={12} /> Remove
+              </button>
+            </div>
+          )}
           <div className='sw-spot-name'>
             {spotIsScreen ? `${spotName} (screen)` : spotName}
             {spotParticipant && !spotParticipant.isMicrophoneEnabled && !spotIsScreen ? ' · Muted' : ''}
@@ -201,23 +240,57 @@ function RoomStage({
             const isLocal = p.identity === localParticipant.identity;
             const isScreen = t.source === Track.Source.ScreenShare;
             const displayName = isLocal ? 'You' : p.name || p.identity || 'Participant';
+            const pHost = isParticipantHost(p);
 
             return (
-              <button
+              <div
                 key={k}
-                type='button'
+                role='button'
+                tabIndex={0}
                 onClick={() => setPinnedKey((cur) => (cur === k ? null : k))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setPinnedKey((cur) => (cur === k ? null : k));
+                  }
+                }}
                 className={`sw-deck-card ${p.isSpeaking ? 'sp' : ''}`}
                 title='Pin to spotlight'
               >
                 {renderTileMedia(t, false)}
-                <span className='sw-deck-idx'>{String(idx + 1).padStart(2, '0')}</span>
+                <span className='sw-deck-idx'>
+                  {String(idx + 1).padStart(2, '0')}
+                  {pHost ? ' · HOST' : ''}
+                </span>
+                {isHost && onModerate && !isLocal && (
+                  <div
+                    style={{ position: 'absolute', top: 6, right: 6, display: 'flex', gap: 4, zIndex: 2 }}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type='button'
+                      onClick={() => onModerate('mute', p.identity)}
+                      style={{ background: 'rgba(10,10,10,.78)', color: '#FAFAFA', border: '1px solid rgba(255,255,255,.22)', borderRadius: 99, width: 22, height: 22, display: 'grid', placeItems: 'center', cursor: 'pointer', padding: 0 }}
+                      title={`Mute ${displayName}`}
+                    >
+                      <MicOff size={11} />
+                    </button>
+                    <button
+                      type='button'
+                      onClick={() => onModerate('remove', p.identity)}
+                      style={{ background: 'rgba(229,72,77,.88)', color: '#FAFAFA', border: 0, borderRadius: 99, width: 22, height: 22, display: 'grid', placeItems: 'center', cursor: 'pointer', padding: 0 }}
+                      title={`Remove ${displayName}`}
+                    >
+                      <UserX size={11} />
+                    </button>
+                  </div>
+                )}
                 <span className='sw-deck-name'>
                   <Pin size={10} style={{ marginRight: 4, verticalAlign: 'middle', opacity: 0.7 }} />
                   {isScreen ? `${displayName} (screen)` : displayName}
                   {!p.isMicrophoneEnabled && !isScreen ? ' · Muted' : ''}
                 </span>
-              </button>
+              </div>
             );
           })}
         </div>
@@ -256,6 +329,12 @@ function RoomStage({
           {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
           {' '}{isFullscreen ? 'Exit full screen' : 'Full screen'}
         </button>
+        {isHost && onModerate && hasRemote && (
+          <button className='t' type='button' onClick={() => onModerate('mute_all')}>
+            <MicOff size={15} />
+            {' '}Mute all
+          </button>
+        )}
         <button className='btn s' type='button' onClick={onEnd} disabled={ending}>
           {ending ? 'Ending…' : 'End meeting'}
         </button>
@@ -295,6 +374,8 @@ const VideoStage = memo(function VideoStage({
   onToggleRail,
   isFullscreen,
   onToggleFullscreen,
+  isHost,
+  onModerate,
 }: {
   token: string;
   url: string;
@@ -310,6 +391,8 @@ const VideoStage = memo(function VideoStage({
   onToggleRail: () => void;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
+  isHost?: boolean;
+  onModerate?: (action: 'mute' | 'mute_all' | 'remove', identity?: string) => Promise<void> | void;
 }) {
   const [room] = useState(() => new Room({ adaptiveStream: true, dynacast: true }));
   const [stageNote, setStageNote] = useState('Connecting signal…');
@@ -418,6 +501,8 @@ const VideoStage = memo(function VideoStage({
         onToggleRail={onToggleRail}
         isFullscreen={isFullscreen}
         onToggleFullscreen={onToggleFullscreen}
+        isHost={isHost}
+        onModerate={onModerate}
       />
     </RoomContext.Provider>
   );

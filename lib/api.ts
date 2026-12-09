@@ -58,6 +58,8 @@ export const api = {
     req<{ ok: true }>(`/meetings/${id}/admit`, json('POST', { participantId, allow })),
   admitAll: (id: string, allow: boolean) =>
     req<{ ok: true }>(`/meetings/${id}/admit`, json('POST', { all: true, allow })),
+  moderate: (id: string, action: 'mute' | 'mute_all' | 'remove', identity?: string) =>
+    req<{ ok: true }>(`/meetings/${id}/moderate`, json('POST', { action, identity })),
   setAiNotes: (id: string, enabled: boolean) =>
     req<{ aiNotes: boolean }>(`/meetings/${id}/notes`, json('PATCH', { enabled })),
   setRsvp: (id: string, rsvp: 'yes' | 'no') =>

@@ -320,6 +320,19 @@ export default function LiveMeetingPage() {
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, []);
 
+  const handleModerate = useCallback(
+    async (action: 'mute' | 'mute_all' | 'remove', identity?: string) => {
+      try {
+        await api.moderate(id, action, identity);
+        if (action === 'remove') {
+          const fresh = await api.meeting(id);
+          setData(fresh);
+        }
+      } catch {}
+    },
+    [id, setData],
+  );
+
   const end = useCallback(async () => {
     setEnding(true);
     try {
@@ -413,8 +426,10 @@ export default function LiveMeetingPage() {
 
   return (
     <div ref={rootRef} className={`page sw-live-root ${isFullscreen ? 'fs' : ''}`}>
-      <div className='lb' style={{ marginBottom: 12 }}>
-        <span className='tag live'>Live</span> &nbsp;{data?.meeting.title ?? ''}
+      <div className='lb' style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <span className='tag live'>Live</span>
+        {data?.isHost && <span className='tag ok'>Host</span>}
+        <span>{data?.meeting.title ?? ''}</span>
       </div>
       {(error || lkError) && <p className='err'>{error || lkError}</p>}
 
@@ -515,6 +530,8 @@ export default function LiveMeetingPage() {
                 onToggleRail={() => setRailOpen((v) => !v)}
                 isFullscreen={isFullscreen}
                 onToggleFullscreen={toggleFullscreen}
+                isHost={Boolean(data?.isHost)}
+                onModerate={handleModerate}
               />
               <p className='lb' style={{ textAlign: 'center', marginTop: 4 }}>
                 The AI emails the notes to everyone when you end it

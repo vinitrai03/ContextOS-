@@ -22,7 +22,7 @@
  */
 import { after, NextRequest, NextResponse } from 'next/server';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
-import { AccessToken } from 'livekit-server-sdk';
+import { AccessToken, RoomServiceClient, TrackType } from 'livekit-server-sdk';
 import { supabaseAdmin, supabaseServer } from '@/lib/supabase/server';
 import { fillTemplate, isEmailConfigured, sendEmails, type OutgoingEmail } from './email';
 import { parseRecipients } from './mock';
@@ -267,6 +267,7 @@ export async function handleReal(req: NextRequest, path: string[]) {
     if (a === 'meetings' && b && d === 'end') return endMeeting(c, b);
     if (a === 'meetings' && b && d === 'token') return livekitToken(c, b);
     if (a === 'meetings' && b && d === 'admit') return admitParticipant(c, b);
+    if (a === 'meetings' && b && d === 'moderate') return moderateParticipant(c, b);
     if (a === 'meetings' && b && d === 'rsvp') return setRsvp(c, b);
     if (a === 'tasks' && !b) return createTask(c);
     if (a === 'broadcast' && b === 'parse') return parse(c);
@@ -901,6 +902,7 @@ async function livekitToken(c: Ctx, id: string) {
   const at = new AccessToken(apiKey, apiSecret, {
     identity: c.user.id,
     name: c.name,
+    metadata: JSON.stringify({ isHost: m.host_id === c.user.id }),
     ttl: '4h',
   });
   at.addGrant({
@@ -950,7 +952,63 @@ async function admitParticipant(c: Ctx, id: string) {
   return ok({ ok: true });
 }
 
-/** Host only: ends the call, saves the notes and emails them to everyone on the list. */
+/** Host only: mutes one/all participants or removes a participant from LiveKit and denies re-entry. */
+async function moderateParticipant(c: Ctx, id: string) {
+  const m = await getMeeting(c, id);
+  if (!m) return fail('Meeting not found', 404);
+  if (m.host_id !== c.user.id) return fail('Only the host can control meeting participants.', 403);
+
+  const { action, identity } = (await c.req.json()) as {
+    action?: 'mute' | 'mute_all' | 'remove';
+    identity?: string;
+  };
+  if (action !== 'mute' && action !== 'mute_all' && action !== 'remove') {
+    return fail('Invalid moderation action.');
+  }
+  if ((action === 'mute' || action === 'remove') && (!identity || identity === c.user.id)) {
+    return fail('Pick a valid participant.');
+  }
+
+  const apiKey = process.env.LIVEKIT_API_KEY ?? '';
+  const apiSecret = process.env.LIVEKIT_API_SECRET ?? '';
+  const url = process.env.NEXT_PUBLIC_LIVEKIT_URL ?? process.env.LIVEKIT_URL ?? '';
+  const roomName = `contextos-${m.id}`;
+
+  if (apiKey && apiSecret && url && !/^your-/i.test(apiKey)) {
+    const lkHost = url.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:');
+    const rsc = new RoomServiceClient(lkHost, apiKey, apiSecret);
+    if (action === 'mute_all') {
+      const participants = await rsc.listParticipants(roomName).catch(() => []);
+      for (const p of participants) {
+        if (p.identity === c.user.id) continue;
+        for (const t of p.tracks ?? []) {
+          if (t.type === TrackType.AUDIO && !t.muted) {
+            await rsc.mutePublishedTrack(roomName, p.identity, t.sid, true).catch(() => {});
+          }
+        }
+      }
+    } else if (action === 'mute' && identity) {
+      const p = await rsc.getParticipant(roomName, identity).catch(() => null);
+      for (const t of p?.tracks ?? []) {
+        if (t.type === TrackType.AUDIO && !t.muted) {
+          await rsc.mutePublishedTrack(roomName, identity, t.sid, true).catch(() => {});
+        }
+      }
+    } else if (action === 'remove' && identity) {
+      await rsc.removeParticipant(roomName, identity).catch(() => {});
+    }
+  }
+
+  if (action === 'remove' && identity) {
+    await supabaseAdmin()
+      .from('meeting_participants')
+      .update({ access_status: 'denied' })
+      .eq('meeting_id', id)
+      .eq('user_id', identity);
+  }
+
+  return ok({ ok: true });
+}
 async function endMeeting(c: Ctx, id: string) {
   const m = await getMeeting(c, id);
   if (!m) return fail('Meeting not found', 404);
