@@ -172,20 +172,17 @@ export default function BroadcastPage() {
                 </details>
               )}
               <p className='lb' style={{ margin: '12px 0 0' }}>Each recipient gets their own name in the email.</p>
-              <label className='opt' style={{ marginTop: 14 }}>
-                <input
-                  type='checkbox'
-                  checked={attachMeeting}
-                  onChange={(e) => setAttachMeeting(e.target.checked)}
-                  disabled={state === 'sending' || state === 'sent' || state === 'scheduled'}
-                />
-                <div>
-                  Create &amp; attach a ContextOS meeting
-                  <small>Adds everyone to the invite list and appends the join link &amp; code</small>
-                </div>
-              </label>
+              <div className='lb' style={{ marginTop: 14 }}>ContextOS meeting</div>
+              <div className='seg'>
+                <button type='button' aria-pressed={!attachMeeting} onClick={() => setAttachMeeting(false)} disabled={state === 'sending' || state === 'sent' || state === 'scheduled'}>
+                  Email only
+                </button>
+                <button type='button' aria-pressed={attachMeeting} onClick={() => setAttachMeeting(true)} disabled={state === 'sending' || state === 'sent' || state === 'scheduled'}>
+                  Schedule meeting
+                </button>
+              </div>
               {attachMeeting && (
-                <div style={{ display: 'grid', gap: 8, marginBottom: 8 }}>
+                <div style={{ display: 'grid', gap: 8, marginBottom: 10 }}>
                   <input
                     className='in'
                     value={meetingTitle}
@@ -193,7 +190,9 @@ export default function BroadcastPage() {
                     placeholder='Meeting title (optional — defaults to subject)'
                     disabled={state === 'sending' || state === 'sent' || state === 'scheduled'}
                   />
+                  <label className='lb' htmlFor='bc-meeting-at' style={{ marginTop: 2 }}>Meeting date &amp; time</label>
                   <input
+                    id='bc-meeting-at'
                     className='in'
                     type='datetime-local'
                     value={meetingStartsAt}
@@ -201,27 +200,34 @@ export default function BroadcastPage() {
                     disabled={state === 'sending' || state === 'sent' || state === 'scheduled'}
                     aria-label='Meeting date and time'
                   />
+                  <p className='lb' style={{ margin: 0 }}>Adds everyone to the invite list and appends the join link &amp; code.</p>
                 </div>
               )}
-              <div className='lb' style={{ marginTop: 14 }}>When to send email</div>
-              <div className='seg'>
-                <button type='button' aria-pressed={sendWhen === 'now'} onClick={() => setSendWhen('now')} disabled={state === 'sending' || state === 'sent' || state === 'scheduled'}>
-                  Send now
-                </button>
-                <button type='button' aria-pressed={sendWhen === 'later'} onClick={() => setSendWhen('later')} disabled={state === 'sending' || state === 'sent' || state === 'scheduled'}>
-                  Schedule
-                </button>
-              </div>
-              {sendWhen === 'later' && (
+              <label className='opt' style={{ marginTop: 10 }}>
                 <input
-                  className='in'
-                  type='datetime-local'
-                  value={scheduledAt}
-                  onChange={(e) => setScheduledAt(e.target.value)}
+                  type='checkbox'
+                  checked={sendWhen === 'later'}
+                  onChange={(e) => setSendWhen(e.target.checked ? 'later' : 'now')}
                   disabled={state === 'sending' || state === 'sent' || state === 'scheduled'}
-                  aria-label='Schedule date and time'
-                  style={{ marginBottom: 6 }}
                 />
+                <div>
+                  Schedule email send for later
+                  <small>Leave unchecked to send the invitation email right now</small>
+                </div>
+              </label>
+              {sendWhen === 'later' && (
+                <div style={{ display: 'grid', gap: 6, marginBottom: 6 }}>
+                  <label className='lb' htmlFor='bc-send-at'>Send email at</label>
+                  <input
+                    id='bc-send-at'
+                    className='in'
+                    type='datetime-local'
+                    value={scheduledAt}
+                    onChange={(e) => setScheduledAt(e.target.value)}
+                    disabled={state === 'sending' || state === 'sent' || state === 'scheduled'}
+                    aria-label='Schedule email send date and time'
+                  />
+                </div>
               )}
             </>
           ) : (
