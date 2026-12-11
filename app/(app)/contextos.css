@@ -1,8 +1,12 @@
 /* ContextOS app styles. Everything is scoped under .ax so it cannot clash with your login page or Tailwind. */
-.ax{--bg:#fff;--fg:#0A0A0A;--mut:#737373;--line:#E5E5E5;--soft:#F5F5F5;--ok:#1F9D5C;--bad:#E5484D;min-height:100dvh;background:var(--bg);color:var(--fg);font:15px/1.5 var(--font-inter-tight),system-ui,-apple-system,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased;transition:background-color .35s ease,color .35s ease}
+.ax{--bg:#fff;--fg:#0A0A0A;--mut:#737373;--line:#E5E5E5;--soft:#F5F5F5;--ok:#1F9D5C;--bad:#E5484D;color-scheme:light;min-height:100dvh;background:var(--bg);color:var(--fg);font:15px/1.5 var(--font-inter-tight),system-ui,-apple-system,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased;transition:background-color .35s ease,color .35s ease}
 ::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
 .ax *{box-sizing:border-box}
-.ax button,.ax input,.ax textarea{font:inherit;color:inherit}
+.ax button,.ax input,.ax select,.ax textarea{font:inherit;color:inherit}
+.ax input::placeholder,.ax textarea::placeholder{color:var(--mut);opacity:.85}
+.ax select option{background:var(--bg);color:var(--fg)}
+.ax input[type='datetime-local']::-webkit-calendar-picker-indicator,.ax input[type='date']::-webkit-calendar-picker-indicator{cursor:pointer;opacity:.85}
+.ax input[type='datetime-local']::-webkit-calendar-picker-indicator:hover,.ax input[type='date']::-webkit-calendar-picker-indicator:hover{opacity:1}
 .ax :focus-visible{outline:2px solid var(--fg);outline-offset:3px}
 .ax .lb{font-size:11px;font-weight:500;letter-spacing:.14em;text-transform:uppercase;color:var(--mut)}
 .ax header{display:flex;align-items:center;gap:28px;padding:18px clamp(18px,4vw,48px);border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
@@ -171,5 +175,5 @@
 .ax .tr{scroll-behavior:auto}
 }
 
-@media (prefers-color-scheme:dark){:root:not([data-theme='light']) .ax{--bg:#0A0A0A;--fg:#FAFAFA;--mut:#8A8A8A;--line:#262626;--soft:#141414;--ok:#3DD68C;--bad:#FF6369}}
-:root[data-theme='dark'] .ax{--bg:#0A0A0A;--fg:#FAFAFA;--mut:#8A8A8A;--line:#262626;--soft:#141414;--ok:#3DD68C;--bad:#FF6369}
+@media (prefers-color-scheme:dark){:root:not([data-theme='light']) .ax{--bg:#0A0A0A;--fg:#FAFAFA;--mut:#8A8A8A;--line:#262626;--soft:#141414;--ok:#3DD68C;--bad:#FF6369;color-scheme:dark}}
+:root[data-theme='dark'] .ax{--bg:#0A0A0A;--fg:#FAFAFA;--mut:#8A8A8A;--line:#262626;--soft:#141414;--ok:#3DD68C;--bad:#FF6369;color-scheme:dark}

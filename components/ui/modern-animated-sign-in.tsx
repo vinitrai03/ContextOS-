@@ -8,9 +8,9 @@ import { initTheme, toggleThemeSmooth, type Theme } from '@/lib/theme';
 // Uses the --font-inter-tight variable set in app/layout.tsx.
 
 const CSS = `
-:root{--cx-bg:#fff;--cx-fg:#0a0a0a;--cx-mut:#737373;--cx-line:#e5e5e5}
-@media (prefers-color-scheme:dark){:root:not([data-theme='light']){--cx-bg:#0a0a0a;--cx-fg:#fafafa;--cx-mut:#8a8a8a;--cx-line:#262626}}
-:root[data-theme='dark']{--cx-bg:#0a0a0a;--cx-fg:#fafafa;--cx-mut:#8a8a8a;--cx-line:#262626}
+:root{--cx-bg:#fff;--cx-fg:#0a0a0a;--cx-mut:#737373;--cx-line:#e5e5e5;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme='light']){--cx-bg:#0a0a0a;--cx-fg:#fafafa;--cx-mut:#8a8a8a;--cx-line:#262626;color-scheme:dark}}
+:root[data-theme='dark']{--cx-bg:#0a0a0a;--cx-fg:#fafafa;--cx-mut:#8a8a8a;--cx-line:#262626;color-scheme:dark}
 
 .cx-page{display:grid;grid-template-columns:1fr 1fr;min-height:100dvh;overflow-x:hidden;background:var(--cx-bg);color:var(--cx-fg);font-family:var(--font-inter-tight),system-ui,-apple-system,'Segoe UI',sans-serif;font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased}
 .cx-page *,.cx-page *::before,.cx-page *::after{box-sizing:border-box}
